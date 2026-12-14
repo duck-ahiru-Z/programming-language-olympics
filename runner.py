@@ -74,7 +74,6 @@ def versions(lang):
         data.append(dict(command=cmd,output=(r['stdout']+r['stderr']).strip()))
     return data
 def host(cpu):
-    m=re.search(r'^model name\s*:\s*(.*)$',Path('/proc/cpuinfo').read_text(),re.M)
     s=snapshot()
     # Public-safe host facts only: omit hostname, OS release text, CPU model and boot ID.
     return dict(kernel=platform.release(),arch=platform.machine(),available_cpu_count=len(os.sched_getaffinity(0)),selected_cpu=cpu,mem_total_kib=s['MemTotal_kib'],swap_total_kib=s['SwapTotal_kib'])
@@ -124,7 +123,7 @@ def main():
     for name,lang in langs.items():
         if manifest['versions'][name] is None: states[name]='missing_tool'; continue
         if 'build' in lang:
-        print('Build:',name,flush=True); r=execute(lang['build'],120); log={k:v for k,v in r.items() if k not in ('stdout','stderr')}; log.update(stdout_bytes=len(r['stdout'].encode()),stdout_sha256=sha(r['stdout'].encode()),stderr_bytes=len(r['stderr'].encode()),stderr_sha256=sha(r['stderr'].encode())); atomic(out/'build_logs'/f'{name}.json',log)
+            print('Build:',name,flush=True); r=execute(lang['build'],120); log={k:v for k,v in r.items() if k not in ('stdout','stderr')}; log.update(stdout_bytes=len(r['stdout'].encode()),stdout_sha256=sha(r['stdout'].encode()),stderr_bytes=len(r['stderr'].encode()),stderr_sha256=sha(r['stderr'].encode())); atomic(out/'build_logs'/f'{name}.json',log)
             if r['timeout'] or r['returncode']!=0: states[name]='build_error'; continue
         states[name]='ready'
     atomic(out/'build_status.json',states)
