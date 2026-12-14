@@ -1,6 +1,9 @@
 import os
 import sys
 import unittest
+import csv
+import json
+import tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import runner
@@ -29,4 +32,23 @@ class RunnerTests(unittest.TestCase):
         self.assertNotIn('boot_id_sha256',data)
         self.assertNotIn('os_release',data)
         self.assertNotIn('hostname',data)
+    def test_summary_requires_complete_successful_rounds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)
+            (out/'trials').mkdir()
+            (out/'manifest.json').write_text(json.dumps({'rounds':5,'smoke':False}))
+            cases=[(-1,'warmup')]+[(i,'measure') for i in range(5)]
+            for rnd,phase in cases:
+                record={'event':'startup','size':0,'language':'python','round':rnd,'phase':phase,
+                        'status':'ok','wall_ns':1000,'metrics':{'max_rss_kib':10}}
+                (out/'trials'/f'{rnd}.json').write_text(json.dumps(record))
+            runner.summary(out)
+            with (out/'summary.csv').open(newline='') as f:
+                self.assertEqual(next(csv.DictReader(f))['rank_eligible'],'True')
+            failed=json.loads((out/'trials'/'2.json').read_text())
+            failed['status']='wrong_answer'
+            (out/'trials'/'2.json').write_text(json.dumps(failed))
+            runner.summary(out)
+            with (out/'summary.csv').open(newline='') as f:
+                self.assertEqual(next(csv.DictReader(f))['rank_eligible'],'False')
 if __name__=='__main__': unittest.main()
