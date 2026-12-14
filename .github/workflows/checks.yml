@@ -22,9 +22,9 @@ jobs:
           sudo apt-get install --no-install-recommends -y clang golang-go openjdk-17-jdk-headless pypy3 ruby php-cli perl lua5.4 lua5.3
       - name: Unit tests
         run: python -m unittest discover -s tests -v
-      - name: Count source coverage
-        run: python scripts/catalog.py
       - name: Compile and behavior-check participants
         run: python scripts/check-championship.py
+      - name: Count source coverage and verification evidence
+        run: python scripts/catalog.py
       - name: Check runner CLI
         run: python runner.py --help
