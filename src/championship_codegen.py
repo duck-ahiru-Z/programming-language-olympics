@@ -166,15 +166,134 @@ def render_rust():
         "    };", '    println!("{}", result);', "}", ""])
     return "\n".join(lines)
 
+
+def simple_div_expression(text, target):
+    pattern = r"\bdiv\(([^,()]+),\s*([^()]+)\)"
+    while re.search(pattern, text):
+        text = re.sub(pattern, lambda m: target(m.group(1).strip(), m.group(2).strip()), text)
+    return text
+
+def nim_expression(text):
+    text = text.replace("&&", " and ").replace("||", " or ").replace("%", " mod ")
+    return simple_div_expression(text, lambda a,b: f"({a} div {b})")
+
+def render_nim():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["import os, strutils", "proc divi(a, b: int): int = a div b", ""]
+    for item in algorithms:
+        lines.append(f'proc e_{item["id"]}(n: int): int =')
+        indent = 1
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line: continue
+            if line == "end":
+                indent -= 1
+                if indent < 1: raise ValueError(f'{item["id"]}: unmatched end')
+                continue
+            if line == "else":
+                indent -= 1
+                lines.append("  " * indent + "else:")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                kind, name, size = match.groups()
+                typ = "uint8" if kind == "byte" else "int"
+                code = f"var {name} = newSeq[{typ}]({nim_expression(size)})"
+            else:
+                match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+                if match:
+                    var, start, stop = match.groups()
+                    lines.append("  " * indent + f"for {var} in {nim_expression(start)} ..< {nim_expression(stop)}:")
+                    indent += 1
+                    continue
+                match = re.fullmatch(r"(if|while)\s+(.+)", line)
+                if match:
+                    keyword, condition = match.groups()
+                    lines.append("  " * indent + f"{keyword} {nim_expression(condition)}:")
+                    indent += 1
+                    continue
+                if line.startswith("let "):
+                    name, value = line[4:].split("=",1)
+                    code = f"var {name.strip()} = {nim_expression(value.strip())}"
+                else:
+                    code = nim_expression(line)
+            lines.append("  " * indent + code)
+        if indent != 1: raise ValueError(f'{item["id"]}: unclosed block')
+        lines.append("")
+    lines.extend(["let args = commandLineParams()", "let event = args[0]", "let n = parseInt(args[1])", "case event"])
+    lines.extend([f'of "{x["id"]}": echo e_{x["id"]}(n)' for x in algorithms])
+    lines.extend(['else: quit(1)', ""])
+    return "\n".join(lines)
+
+def d_expression(text):
+    return simple_div_expression(text, lambda a,b: f"({a} / {b})")
+
+def render_d():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ['import std.stdio : writeln;', 'import std.conv : to;', ""]
+    for item in algorithms:
+        lines.append(f'int e_{item["id"]}(int n) {{')
+        indent = 1
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line: continue
+            if line == "end":
+                indent -= 1
+                if indent < 1: raise ValueError(f'{item["id"]}: unmatched end')
+                lines.append("    " * indent + "}")
+                continue
+            if line == "else":
+                indent -= 1
+                lines.append("    " * indent + "} else {")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                kind, name, size = match.groups()
+                typ = "ubyte" if kind == "byte" else "int"
+                code = f"{typ}[] {name} = new {typ}[{d_expression(size)}];"
+            else:
+                match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+                if match:
+                    var, start, stop = match.groups()
+                    lines.append("    " * indent + f"for (int {var} = {d_expression(start)}; {var} < {d_expression(stop)}; ++{var}) {{")
+                    indent += 1
+                    continue
+                match = re.fullmatch(r"(if|while)\s+(.+)", line)
+                if match:
+                    keyword, condition = match.groups()
+                    lines.append("    " * indent + f"{keyword} ({d_expression(condition)}) {{")
+                    indent += 1
+                    continue
+                if line.startswith("let "):
+                    name, value = line[4:].split("=",1)
+                    code = f"auto {name.strip()} = {d_expression(value.strip())};"
+                else:
+                    code = d_expression(line) + ";"
+            lines.append("    " * indent + code)
+        if indent != 1: raise ValueError(f'{item["id"]}: unclosed block')
+        lines.extend(["    return 0;", "}", ""])
+    lines.extend(["void main(string[] args) {", "    string event = args[1];", "    int n = to!int(args[2]);", "    int result;", "    switch (event) {"])
+    lines.extend([f'        case "{x["id"]}": result = e_{x["id"]}(n); break;' for x in algorithms])
+    lines.extend(['        default: throw new Exception("unknown event");', "    }", "    writeln(result);", "}", ""])
+    return "\n".join(lines)
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ("championship_generated.py" if args.target == "python" else "championship_generated.rs")
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(render() if args.target == "python" else render_rust(), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()

@@ -18,9 +18,10 @@ def main():
     (ROOT / "build").mkdir(exist_ok=True)
     (ROOT/"build"/"verification.json").unlink(missing_ok=True)
     generated = run([sys.executable, "src/championship_codegen.py"])
-    rust_generated = run([sys.executable, "src/championship_codegen.py", "--target", "rust"])
-    if generated.returncode or rust_generated.returncode:
-        print(generated.stderr or rust_generated.stderr); return 1
+    target_results=[run([sys.executable,"src/championship_codegen.py","--target",target])
+                    for target in ("rust","nim","d")]
+    if generated.returncode or any(x.returncode for x in target_results):
+        print(generated.stderr or next((x.stderr for x in target_results if x.returncode),"")); return 1
     vectors=json.loads((ROOT/"src/oracle_vectors.json").read_text())
     for event,cases in vectors.items():
         for n,want in cases.items():
