@@ -75,8 +75,14 @@ def versions(lang):
     return data
 def host(cpu):
     s=snapshot()
-    # Public-safe host facts only: omit hostname, OS release text, CPU model and boot ID.
-    return dict(kernel=platform.release(),arch=platform.machine(),available_cpu_count=len(os.sched_getaffinity(0)),selected_cpu=cpu,mem_total_kib=s['MemTotal_kib'],swap_total_kib=s['SwapTotal_kib'])
+    cpu_match=re.search(r'^model name\s*:\s*(.*)$',Path('/proc/cpuinfo').read_text(),re.M)
+    os_info={}
+    for line in Path('/etc/os-release').read_text().splitlines():
+        if '=' in line:
+            key,value=line.split('=',1)
+            if key in ('ID','VERSION_ID','PRETTY_NAME'): os_info[key.lower()]=value.strip().strip('"')
+    # Keep reproducibility-relevant platform facts; omit host name, user paths and IDs.
+    return dict(kernel=platform.release(),arch=platform.machine(),cpu_model=cpu_match.group(1) if cpu_match else None,os=os_info,is_wsl='microsoft' in platform.release().lower(),available_cpu_count=len(os.sched_getaffinity(0)),selected_cpu=cpu,mem_total_kib=s['MemTotal_kib'],swap_total_kib=s['SwapTotal_kib'])
 def summary(out):
     groups=collections.defaultdict(list)
     for p in sorted((out/'trials').glob('*.json')):
