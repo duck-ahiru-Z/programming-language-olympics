@@ -175,7 +175,7 @@ def simple_div_expression(text, target):
 
 def nim_expression(text):
     text = text.replace("&&", " and ").replace("||", " or ").replace("%", " mod ")
-    return simple_div_expression(text, lambda a,b: f"({a} div {b})")
+    return simple_div_expression(text, lambda a,b: f"(({a}) div ({b}))")
 
 def render_nim():
     algorithms = json.loads(DSL_PATH.read_text())
@@ -230,7 +230,7 @@ def render_nim():
     return "\n".join(lines)
 
 def d_expression(text):
-    return simple_div_expression(text, lambda a,b: f"({a} / {b})")
+    return simple_div_expression(text, lambda a,b: f"(({a}) / ({b}))")
 
 def render_d():
     algorithms = json.loads(DSL_PATH.read_text())
