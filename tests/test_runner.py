@@ -28,10 +28,11 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(runner.measure(cmd,want,timeout,cpu)['status'],status)
     def test_host_metadata_omits_machine_identifiers(self):
         data=runner.host(min(os.sched_getaffinity(0)))
-        self.assertNotIn('cpu_model',data)
         self.assertNotIn('boot_id_sha256',data)
         self.assertNotIn('os_release',data)
         self.assertNotIn('hostname',data)
+        self.assertIn('cpu_model',data)
+        self.assertIn('os',data)
     def test_summary_requires_complete_successful_rounds(self):
         with tempfile.TemporaryDirectory() as tmp:
             out=Path(tmp)
