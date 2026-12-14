@@ -1,0 +1,141 @@
+{
+  "startup": {
+    "0": 42
+  },
+  "integer": {
+    "0": 1,
+    "1": 268
+  },
+  "gcd": {
+    "1": 2
+  },
+  "sieve": {
+    "10": 4
+  },
+  "fibonacci": {
+    "10": 55
+  },
+  "modpow": {
+    "1": 2
+  },
+  "collatz": {
+    "3": 8
+  },
+  "popcount": {
+    "4": 4
+  },
+  "digit_sum": {
+    "10": 45
+  },
+  "reverse_digits": {
+    "10": 45
+  },
+  "trial_primes": {
+    "10": 4
+  },
+  "divisor_count": {
+    "10": 27
+  },
+  "prefix_sum": {
+    "1": 11
+  },
+  "binary_search": {
+    "1": 1
+  },
+  "lower_bound": {
+    "1": 0
+  },
+  "bubble_sort": {
+    "1": 11
+  },
+  "insertion_sort": {
+    "1": 11
+  },
+  "selection_sort": {
+    "1": 11
+  },
+  "shell_sort": {
+    "1": 11
+  },
+  "counting_sort": {
+    "1": 11
+  },
+  "radix_sort": {
+    "1": 11
+  },
+  "merge_sort": {
+    "1": 11
+  },
+  "heap_sort": {
+    "1": 11
+  },
+  "quick_sort": {
+    "1": 11
+  },
+  "matrix_mul": {
+    "1": 3
+  },
+  "transpose": {
+    "1": 1
+  },
+  "dot_product": {
+    "1": 33
+  },
+  "convolution": {
+    "1": 33
+  },
+  "substring_naive": {
+    "8": 1
+  },
+  "kmp": {
+    "8": 1
+  },
+  "edit_distance": {
+    "1": 1
+  },
+  "lcs": {
+    "1": 0
+  },
+  "bfs": {
+    "1": 0
+  },
+  "dfs": {
+    "1": 0
+  },
+  "union_find": {
+    "1": 1
+  },
+  "dijkstra": {
+    "1": 0
+  },
+  "floyd_warshall": {
+    "1": 0
+  },
+  "knapsack": {
+    "1": 0
+  },
+  "coin_change": {
+    "1": 1
+  },
+  "grid_paths": {
+    "1": 1
+  },
+  "stack": {
+    "1": 19
+  },
+  "queue": {
+    "1": 19
+  },
+  "bitset": {
+    "1": 1
+  },
+  "rle": {
+    "1": 1
+  },
+  "adler32": {
+    "1": 640
+  },
+  "max_subarray": {
+    "1": 0
+  }
+}

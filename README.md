@@ -58,3 +58,12 @@ python3 runner.py --rounds 5 --out /mnt/h/language-olympics-results/pilot-01
 ## ライセンス
 
 ライセンスは未設定です。再利用条件を決めるまで、第三者による再配布・改変の許諾を明示していません。
+
+## 本大会候補
+
+51種目・15処理系の拡張版（検証中）を追加しました。予備実験の後に `bash run.sh championship-check`、候補版の全測定は `bash run.sh championship`。詳しくは [本大会候補の説明](docs/championship.md)。正式ランキングには未使用です。
+
+
+## 本大会候補
+
+51種目・15処理系（10言語）の候補を追加しています。現時点では目標の60言語・100処理系に未達で、独立した全種目オラクルも未完成です。未検証の処理系や性能順位を実測済みとして扱いません。詳細は [本大会ドキュメント](docs/championship.md) を参照してください。

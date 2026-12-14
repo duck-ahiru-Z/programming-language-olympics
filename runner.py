@@ -90,7 +90,7 @@ def summary(out):
     rows=[]; manifest=json.loads((out/'manifest.json').read_text()); planned=manifest['rounds']
     for (event,size,lang),items in sorted(groups.items()):
         measured=[i for i in items if i['phase']=='measure']; ok=[i for i in measured if i['status']=='ok']; warmup=[i for i in items if i['phase']=='warmup']
-        row=dict(event=event,size=size,language=lang,attempts=len(measured),ok=len(ok),failures=json.dumps(dict(collections.Counter(i['status'] for i in measured if i['status']!='ok')),sort_keys=True),median_wall_ms='',min_wall_ms='',max_wall_ms='',median_rss_kib='',max_rss_kib='',rank_eligible=planned>=5 and not manifest['smoke'] and len(ok)==planned and len(measured)==planned and len(warmup)==1 and warmup[0]['status']=='ok' and all(i['status']=='ok' for i in measured) and len({i['round'] for i in measured})==planned)
+        row=dict(event=event,size=size,language=lang,attempts=len(measured),ok=len(ok),failures=json.dumps(dict(collections.Counter(i['status'] for i in measured if i['status']!='ok')),sort_keys=True),median_wall_ms='',min_wall_ms='',max_wall_ms='',median_rss_kib='',max_rss_kib='',rank_eligible=planned>=5 and not manifest['smoke'] and not manifest['division'].startswith('championship') and len(ok)==planned and len(measured)==planned and len(warmup)==1 and warmup[0]['status']=='ok' and all(i['status']=='ok' for i in measured) and len({i['round'] for i in measured})==planned)
         if ok:
             times=[i['wall_ns']/1e6 for i in ok]; rss=[i['metrics']['max_rss_kib'] for i in ok]
             row.update(median_wall_ms=statistics.median(times),min_wall_ms=min(times),max_wall_ms=max(times),median_rss_kib=statistics.median(rss),max_rss_kib=max(rss))
@@ -103,9 +103,10 @@ def summary(out):
         finally:
             if os.path.exists(tmp): os.unlink(tmp)
 def main():
-    ap=argparse.ArgumentParser(); ap.add_argument('--out',type=Path,required=True); ap.add_argument('--rounds',type=int,default=5); ap.add_argument('--timeout',type=float,default=15); ap.add_argument('--seed',type=int,default=20261209); ap.add_argument('--cpu',type=int); ap.add_argument('--languages',nargs='+',choices=list(SPEC['languages']),default=list(SPEC['languages'])); ap.add_argument('--events',nargs='+',choices=list(SPEC['events']),default=list(SPEC['events'])); ap.add_argument('--smoke',action='store_true'); ap.add_argument('--resume',action='store_true'); args=ap.parse_args()
+    ap=argparse.ArgumentParser(); ap.add_argument('--out',type=Path,required=True); ap.add_argument('--rounds',type=int,default=5); ap.add_argument('--timeout',type=float,default=15); ap.add_argument('--max-runtime',type=float,default=43200); ap.add_argument('--seed',type=int,default=20261209); ap.add_argument('--cpu',type=int); ap.add_argument('--languages',nargs='+',choices=list(SPEC['languages']),default=list(SPEC['languages'])); ap.add_argument('--events',nargs='+',choices=list(SPEC['events']),default=list(SPEC['events'])); ap.add_argument('--smoke',action='store_true'); ap.add_argument('--resume',action='store_true'); args=ap.parse_args()
     if platform.system()!='Linux' or not shutil.which('taskset') or not Path('/usr/bin/time').is_file(): ap.error('Linux, taskset, GNU time required')
     if not 1<=args.rounds<=30 or not 0<args.timeout<=120: ap.error('rounds 1..30, timeout 0..120')
+    if not 60<=args.max_runtime<=604800: ap.error('max-runtime must be 60..604800 seconds')
     if len(set(args.languages))!=len(args.languages) or len(set(args.events))!=len(args.events): ap.error('duplicate selection')
     (ROOT/'build'/'home').mkdir(parents=True,exist_ok=True); (ROOT/'build'/'tmp').mkdir(parents=True,exist_ok=True)
     lock=(ROOT/'build'/'runner.lock').open('a')
@@ -119,11 +120,16 @@ def main():
     if not args.resume and out.exists() and any(out.iterdir()): ap.error('output directory must be empty')
     out.mkdir(parents=True,exist_ok=True)
     langs={k:SPEC['languages'][k] for k in args.languages}; events={k:SPEC['events'][k][:1] if args.smoke else SPEC['events'][k] for k in args.events}
-    paths=[ROOT/'runner.py',ROOT/'competition.json',*sorted((ROOT/'src').glob('*'))]
-    manifest=dict(schema=1,smoke=args.smoke,division=SPEC['division'],rounds=args.rounds,seed=args.seed,timeout_s=args.timeout,languages=langs,events=events,language_order=args.languages,event_order=args.events,host=host(cpu),source_hashes={str(p.relative_to(ROOT)):sha(p.read_bytes()) for p in paths if p.is_file()},versions={k:versions(v) for k,v in langs.items()},metric='external monotonic wall time including taskset and GNU time; GNU time max RSS KiB is a per-process high-water mark, not whole-tree or WSL-wide memory',warmup='one fresh process per case',env_overrides={k:ENV[k] for k in ('LC_ALL','TZ','GOMAXPROCS','OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','PYTHONHASHSEED','GOTOOLCHAIN')},privacy='No host name, user name, home path, boot ID, or environment dump is recorded. Review raw child output before any public release.')
+    attempts=len(langs)*sum(len(v) for v in events.values())*(args.rounds+1)
+    estimate=attempts*args.timeout+120*sum('build' in v for v in langs.values())+15*sum(len(v['versions']) for v in langs.values())+5*args.timeout
+    print(f'Plan: {len(langs)} runtimes, {len(events)} events, {sum(len(v) for v in events.values())} event-size cases, {args.rounds} measured rounds + warmup = {attempts} attempts; timeout ceiling about {estimate/3600:.1f} hours; configured runtime cap {args.max_runtime/3600:.1f} hours.',flush=True)
+    if estimate>args.max_runtime: ap.error(f'estimated worst-case duration exceeds --max-runtime; increase the cap or reduce scope (estimate {estimate:.0f}s)')
+    paths=[ROOT/'runner.py',ROOT/'competition.json',ROOT/'championship.py',*sorted((ROOT/'src').glob('*'))]
+    manifest=dict(schema=1,smoke=args.smoke,division=SPEC['division'],rounds=args.rounds,seed=args.seed,timeout_s=args.timeout,max_runtime_s=args.max_runtime,languages=langs,events=events,language_order=args.languages,event_order=args.events,host=host(cpu),source_hashes={str(p.relative_to(ROOT)):sha(p.read_bytes()) for p in paths if p.is_file()},versions={k:versions(v) for k,v in langs.items()},metric='external monotonic wall time including taskset and GNU time; GNU time max RSS KiB is a per-process high-water mark, not whole-tree or WSL-wide memory',warmup='one fresh process per case',env_overrides={k:ENV[k] for k in ('LC_ALL','TZ','GOMAXPROCS','OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','PYTHONHASHSEED','GOTOOLCHAIN')},privacy='No host name, user name, home path, boot ID, or environment dump is recorded. Review raw child output before any public release.')
     if args.resume:
-        old=json.loads(mp.read_text()); old.pop('started_at',None)
-        if old!=manifest: ap.error('environment/config/source differs; start a new session')
+        old=json.loads(mp.read_text()); old.pop('started_at',None); old.pop('max_runtime_s',None)
+        comparable=dict(manifest); comparable.pop('max_runtime_s',None)
+        if old!=comparable: ap.error('environment/config/source differs; start a new session')
     else: atomic(mp,dict(**manifest,started_at=now()))
     (ROOT/'build').mkdir(exist_ok=True); states={}
     for name,lang in langs.items():
@@ -136,6 +142,7 @@ def main():
     for i in range(5):
         path=out/'calibration'/f'empty-{i}.json'
         if not path.exists(): atomic(path,measure(['/bin/true'],'',args.timeout,cpu))
+    run_started=time.monotonic()
     rng=random.Random(args.seed); blocks=[(e,n) for e,sizes in events.items() for n in sizes]; rng.shuffle(blocks)
     try:
         for event,n in blocks:
@@ -143,6 +150,8 @@ def main():
             for rnd in range(-1,args.rounds):
                 order=list(langs); rng.shuffle(order)
                 for pos,name in enumerate(order):
+                    if time.monotonic()-run_started>=args.max_runtime:
+                        print('Runtime cap reached; results saved. Resume with the same manifest and a larger --max-runtime.',flush=True); return 3
                     phase='warmup' if rnd==-1 else 'measure'; path=out/'trials'/f'{event}--{n}--{name}--{rnd}.json'
                     if path.exists(): continue
                     cmd=[*langs[name]['run'],event,str(n)]; record=dict(event=event,size=n,language=name,round=rnd,phase=phase,order=pos,command=cmd)

@@ -1,0 +1,459 @@
+[
+  {
+    "id": "startup",
+    "sizes": [
+      0
+    ],
+    "body": "return 42"
+  },
+  {
+    "id": "integer",
+    "sizes": [
+      10000,
+      100000,
+      1000000
+    ],
+    "body": "let r = 1\nfor i 0 ; n\nr = (r*251+17)%65521\nend\nreturn r"
+  },
+  {
+    "id": "gcd",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "let r = 0\nfor i 1 ; n+1\nlet a = (i*73)%65521+1\nlet b = (i*97)%65521+1\nwhile b != 0\nlet t = a%b\na = b\nb = t\nend\nr = r+a\nend\nreturn r"
+  },
+  {
+    "id": "sieve",
+    "sizes": [
+      10000,
+      100000,
+      1000000
+    ],
+    "body": "byte m n+1\nlet p = 2\nwhile p*p <= n\nif m[p] == 0\nlet j = p*p\nwhile j <= n\nm[j] = 1\nj = j+p\nend\nend\np = p+1\nend\nlet r = 0\nfor i 2 ; n+1\nif m[i] == 0\nr = r+1\nend\nend\nreturn r"
+  },
+  {
+    "id": "fibonacci",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "let a = 0\nlet b = 1\nfor i 0 ; n\nlet t = (a+b)%65521\na = b\nb = t\nend\nreturn a"
+  },
+  {
+    "id": "modpow",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "let r = 0\nfor i 1 ; n+1\nlet a = i%127+1\nlet b = i\nlet t = 1\nwhile b > 0\nif b%2 == 1\nt = (t*a)%32749\nend\na = (a*a)%32749\nb = div(b,2)\nend\nr = (r+t)%65521\nend\nreturn r"
+  },
+  {
+    "id": "collatz",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "let r = 0\nfor i 1 ; n+1\nlet x = i\nwhile x > 1\nif x%2 == 0\nx = div(x,2)\nelse\nx = 3*x+1\nend\nr = r+1\nend\nend\nreturn r"
+  },
+  {
+    "id": "popcount",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "let r = 0\nfor i 0 ; n\nlet x = i\nwhile x > 0\nr = r+x%2\nx = div(x,2)\nend\nend\nreturn r"
+  },
+  {
+    "id": "digit_sum",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "let r = 0\nfor i 0 ; n\nlet x = i\nwhile x > 0\nr = r+x%10\nx = div(x,10)\nend\nend\nreturn r"
+  },
+  {
+    "id": "reverse_digits",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "let r = 0\nfor i 0 ; n\nlet x = i\nlet t = 0\nwhile x > 0\nt = t*10+x%10\nx = div(x,10)\nend\nr = (r+t)%65521\nend\nreturn r"
+  },
+  {
+    "id": "trial_primes",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "let r = 0\nfor i 2 ; n+1\nlet p = 2\nwhile p*p <= i && i%p != 0\np = p+1\nend\nif p*p > i\nr = r+1\nend\nend\nreturn r"
+  },
+  {
+    "id": "divisor_count",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "let r = 0\nfor i 1 ; n+1\nlet d = 1\nwhile d*d <= i\nif i%d == 0\nr = r+1\nif d*d != i\nr = r+1\nend\nend\nd = d+1\nend\nend\nreturn r"
+  },
+  {
+    "id": "prefix_sum",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\nlet r = 0\nfor i 0 ; n\nr = (r+a[i])%65521\na[i] = r\nend\nr = 0\nfor i 0 ; n\nr = (r*31+a[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "histogram",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\narray h 257\nfor i 0 ; n\nh[a[i]] = h[a[i]]+1\nend\nlet r = 0\nfor i 0 ; 257\nr = (r*31+h[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "linear_search",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\nlet r = 0\nfor k 0 ; 257\nlet i = 0\nwhile i < n && a[i] != k\ni = i+1\nend\nr = (r*31+i)%65521\nend\nreturn r"
+  },
+  {
+    "id": "binary_search",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\nfor i 0 ; n\na[i] = i*2\nend\nlet r = 0\nfor k 0 ; n\nlet lo = 0\nlet hi = n\nlet target = (k*73)%(n*2)\nwhile lo < hi\nlet m = div(lo+hi,2)\nif a[m] < target\nlo = m+1\nelse\nhi = m\nend\nend\nif lo < n && a[lo] == target\nr = (r*31+lo+1)%65521\nelse\nr = (r*31)%65521\nend\nend\nreturn r"
+  },
+  {
+    "id": "lower_bound",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\nfor i 0 ; n\na[i] = div(i,4)\nend\nlet r = 0\nfor k 0 ; n\nlet lo = 0\nlet hi = n\nlet target = (k*73)%(n+1)\nwhile lo < hi\nlet m = div(lo+hi,2)\nif a[m] < target\nlo = m+1\nelse\nhi = m\nend\nend\nr = (r*31+lo)%65521\nend\nreturn r"
+  },
+  {
+    "id": "bubble_sort",
+    "sizes": [
+      32,
+      128,
+      512
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\nfor i 0 ; n\nfor j 1 ; n-i\nif a[j-1] > a[j]\nlet t = a[j]\na[j] = a[j-1]\na[j-1] = t\nend\nend\nend\nlet r = 0\nfor i 0 ; n\nr = (r*31+a[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "insertion_sort",
+    "sizes": [
+      32,
+      128,
+      512
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\nfor i 1 ; n\nlet t = a[i]\nlet j = i\nwhile j > 0 && a[j-1] > t\na[j] = a[j-1]\nj = j-1\nend\na[j] = t\nend\nlet r = 0\nfor i 0 ; n\nr = (r*31+a[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "selection_sort",
+    "sizes": [
+      32,
+      128,
+      512
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\nfor i 0 ; n\nlet p = i\nfor j i+1 ; n\nif a[j] < a[p]\np = j\nend\nend\nlet t = a[i]\na[i] = a[p]\na[p] = t\nend\nlet r = 0\nfor i 0 ; n\nr = (r*31+a[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "shell_sort",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\nlet gap = div(n,2)\nwhile gap > 0\nfor i gap ; n\nlet t = a[i]\nlet j = i\nwhile j >= gap && a[j-gap] > t\na[j] = a[j-gap]\nj = j-gap\nend\na[j] = t\nend\ngap = div(gap,2)\nend\nlet r = 0\nfor i 0 ; n\nr = (r*31+a[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "counting_sort",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\narray h 257\nfor i 0 ; n\nh[a[i]] = h[a[i]]+1\nend\nlet p = 0\nfor i 0 ; 257\nfor j 0 ; h[i]\na[p] = i\np = p+1\nend\nend\nlet r = 0\nfor i 0 ; n\nr = (r*31+a[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "radix_sort",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\narray b n\narray h 16\nlet base = 1\nwhile base <= 256\nfor i 0 ; 16\nh[i] = 0\nend\nfor i 0 ; n\nlet d = div(a[i],base)%16\nh[d] = h[d]+1\nend\nlet p = 0\nfor i 0 ; 16\nlet t = h[i]\nh[i] = p\np = p+t\nend\nfor i 0 ; n\nlet d = div(a[i],base)%16\nb[h[d]] = a[i]\nh[d] = h[d]+1\nend\nfor i 0 ; n\na[i] = b[i]\nend\nbase = base*16\nend\nlet r = 0\nfor i 0 ; n\nr = (r*31+a[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "merge_sort",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\narray b n\nlet w = 1\nwhile w < n\nlet lo = 0\nwhile lo < n\nlet mid = lo+w\nlet hi = lo+2*w\nif mid > n\nmid = n\nend\nif hi > n\nhi = n\nend\nlet i = lo\nlet j = mid\nfor k lo ; hi\nif i < mid && (j >= hi || a[i] <= a[j])\nb[k] = a[i]\ni = i+1\nelse\nb[k] = a[j]\nj = j+1\nend\nend\nlo = hi\nend\nfor k 0 ; n\na[k] = b[k]\nend\nw = w*2\nend\nlet r = 0\nfor i 0 ; n\nr = (r*31+a[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "heap_sort",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\nlet start = div(n,2)\nlet stop = n\nwhile stop > 1\nlet p = 0\nif start > 0\nstart = start-1\np = start\nelse\nstop = stop-1\nlet t = a[0]\na[0] = a[stop]\na[stop] = t\nend\nwhile p*2+1 < stop\nlet c = p*2+1\nif c+1 < stop && a[c] < a[c+1]\nc = c+1\nend\nif a[p] >= a[c]\np = stop\nelse\nlet t = a[p]\na[p] = a[c]\na[c] = t\np = c\nend\nend\nend\nlet r = 0\nfor i 0 ; n\nr = (r*31+a[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "quick_sort",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\narray ls n\narray hs n\nlet top = 1\nls[0] = 0\nhs[0] = n-1\nwhile top > 0\ntop = top-1\nlet lo = ls[top]\nlet hi = hs[top]\nlet pivot = a[hi]\nlet p = lo\nfor i lo ; hi\nif a[i] < pivot\nlet t = a[i]\na[i] = a[p]\na[p] = t\np = p+1\nend\nend\nlet t = a[p]\na[p] = a[hi]\na[hi] = t\nif lo < p-1\nls[top] = lo\nhs[top] = p-1\ntop = top+1\nend\nif p+1 < hi\nls[top] = p+1\nhs[top] = hi\ntop = top+1\nend\nend\nlet r = 0\nfor i 0 ; n\nr = (r*31+a[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "matrix_mul",
+    "sizes": [
+      8,
+      32,
+      64
+    ],
+    "body": "array a n*n\narray b n*n\narray c n*n\nfor i 0 ; n*n\na[i] = (i*73+1)%31\nb[i] = (i*97+3)%31\nend\nfor i 0 ; n\nfor j 0 ; n\nlet t = 0\nfor k 0 ; n\nt = t+a[i*n+k]*b[k*n+j]\nend\nc[i*n+j] = t\nend\nend\nlet r = 0\nfor i 0 ; n*n\nr = (r*31+c[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "transpose",
+    "sizes": [
+      16,
+      64,
+      256
+    ],
+    "body": "array a n*n\narray b n*n\nfor i 0 ; n*n\na[i] = (i*73+1)%257\nend\nfor i 0 ; n\nfor j 0 ; n\nb[j*n+i] = a[i*n+j]\nend\nend\nlet r = 0\nfor i 0 ; n*n\nr = (r*31+b[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "dot_product",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\nlet r = 0\nfor i 0 ; n\nr = (r+a[i]*((i*97+3)%257))%65521\nend\nreturn r"
+  },
+  {
+    "id": "convolution",
+    "sizes": [
+      32,
+      128,
+      512
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\narray b n\nfor i 0 ; n\nb[i] = (i*97+3)%31\nend\nlet r = 0\nfor k 0 ; n\nlet t = 0\nfor i 0 ; k+1\nt = t+a[i]*b[k-i]\nend\nr = (r*31+t)%65521\nend\nreturn r"
+  },
+  {
+    "id": "polynomial",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\nlet r = 0\nfor k 1 ; 17\nlet t = 0\nfor i 0 ; n\nt = (t*k+a[i])%65521\nend\nr = (r*31+t)%65521\nend\nreturn r"
+  },
+  {
+    "id": "rolling_hash",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\nlet p = 1\nfor i 0 ; 7\np = p*31%65521\nend\nlet h = 0\nfor i 0 ; 8\nh = (h*31+a[i])%65521\nend\nlet r = h\nfor i 8 ; n\nh = ((h-a[i-8]*p)%65521+65521)%65521\nh = (h*31+a[i])%65521\nr = (r+h)%65521\nend\nreturn r"
+  },
+  {
+    "id": "substring_naive",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\nfor i 0 ; n\na[i] = (i*73)%17\nend\narray b 8\nfor i 0 ; 8\nb[i] = (i*73)%17\nend\nlet r = 0\nfor i 0 ; n-7\nlet j = 0\nwhile j < 8 && a[i+j] == b[j]\nj = j+1\nend\nif j == 8\nr = r+1\nend\nend\nreturn r"
+  },
+  {
+    "id": "kmp",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\narray b 8\narray pi 8\nfor i 0 ; n\na[i] = (i*73)%17\nend\nfor i 0 ; 8\nb[i] = (i*73)%17\nend\nlet j = 0\nfor i 1 ; 8\nwhile j > 0 && b[i] != b[j]\nj = pi[j-1]\nend\nif b[i] == b[j]\nj = j+1\nend\npi[i] = j\nend\nj = 0\nlet r = 0\nfor i 0 ; n\nwhile j > 0 && a[i] != b[j]\nj = pi[j-1]\nend\nif a[i] == b[j]\nj = j+1\nend\nif j == 8\nr = r+1\nj = pi[j-1]\nend\nend\nreturn r"
+  },
+  {
+    "id": "edit_distance",
+    "sizes": [
+      32,
+      128,
+      512
+    ],
+    "body": "array a n\narray b n\narray d (n+1)*(n+1)\nfor i 0 ; n\na[i] = (i*73+1)%17\nb[i] = (i*97+3)%17\nend\nfor i 0 ; n+1\nd[i*(n+1)] = i\nd[i] = i\nend\nfor i 1 ; n+1\nfor j 1 ; n+1\nlet t = d[(i-1)*(n+1)+j-1]\nif a[i-1] != b[j-1]\nt = t+1\nend\nlet u = d[(i-1)*(n+1)+j]+1\nif u < t\nt = u\nend\nu = d[i*(n+1)+j-1]+1\nif u < t\nt = u\nend\nd[i*(n+1)+j] = t\nend\nend\nreturn d[(n+1)*(n+1)-1]"
+  },
+  {
+    "id": "lcs",
+    "sizes": [
+      32,
+      128,
+      512
+    ],
+    "body": "array a n\narray b n\narray d (n+1)*(n+1)\nfor i 0 ; n\na[i] = (i*73+1)%17\nb[i] = (i*97+3)%17\nend\nfor i 1 ; n+1\nfor j 1 ; n+1\nlet t = d[(i-1)*(n+1)+j]\nlet u = d[i*(n+1)+j-1]\nif u > t\nt = u\nend\nif a[i-1] == b[j-1]\nt = d[(i-1)*(n+1)+j-1]+1\nend\nd[i*(n+1)+j] = t\nend\nend\nreturn d[(n+1)*(n+1)-1]"
+  },
+  {
+    "id": "bfs",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array seen n\narray q n\nlet head = 0\nlet tail = 1\nq[0] = 0\nseen[0] = 1\nlet r = 0\nwhile head < tail\nlet u = q[head]\nhead = head+1\nr = (r*31+u)%65521\nfor k 0 ; 3\nlet v = (u*3+k+1)%n\nif seen[v] == 0\nseen[v] = 1\nq[tail] = v\ntail = tail+1\nend\nend\nend\nreturn r"
+  },
+  {
+    "id": "dfs",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array seen n\narray q n\nlet tail = 1\nq[0] = 0\nseen[0] = 1\nlet r = 0\nwhile tail > 0\ntail = tail-1\nlet u = q[tail]\nr = (r*31+u)%65521\nfor k 0 ; 3\nlet v = (u*3+k+1)%n\nif seen[v] == 0\nseen[v] = 1\nq[tail] = v\ntail = tail+1\nend\nend\nend\nreturn r"
+  },
+  {
+    "id": "union_find",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array p n\nfor i 0 ; n\np[i] = i\nend\nlet r = n\nfor i 0 ; n\nlet a = i\nlet b = (i*73+19)%n\nwhile p[a] != a\np[a] = p[p[a]]\na = p[a]\nend\nwhile p[b] != b\np[b] = p[p[b]]\nb = p[b]\nend\nif a != b\np[b] = a\nr = r-1\nend\nend\nreturn r"
+  },
+  {
+    "id": "dijkstra",
+    "sizes": [
+      32,
+      128,
+      512
+    ],
+    "body": "array d n\narray seen n\nfor i 0 ; n\nd[i] = 1000000\nend\nd[0] = 0\nfor i 0 ; n\nlet u = 0\nlet best = 1000001\nfor j 0 ; n\nif seen[j] == 0 && d[j] < best\nbest = d[j]\nu = j\nend\nend\nseen[u] = 1\nfor v 0 ; n\nlet t = d[u]+(u*73+v*97)%31+1\nif t < d[v]\nd[v] = t\nend\nend\nend\nlet r = 0\nfor i 0 ; n\nr = (r*31+d[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "floyd_warshall",
+    "sizes": [
+      8,
+      16,
+      32
+    ],
+    "body": "array d n*n\nfor i 0 ; n\nfor j 0 ; n\nif i != j\nd[i*n+j] = (i*73+j*97)%31+1\nend\nend\nend\nfor k 0 ; n\nfor i 0 ; n\nfor j 0 ; n\nlet t = d[i*n+k]+d[k*n+j]\nif t < d[i*n+j]\nd[i*n+j] = t\nend\nend\nend\nend\nlet r = 0\nfor i 0 ; n*n\nr = (r*31+d[i])%65521\nend\nreturn r"
+  },
+  {
+    "id": "knapsack",
+    "sizes": [
+      32,
+      128,
+      512
+    ],
+    "body": "array d n+1\nfor i 1 ; n+1\nlet w = i%31+1\nlet v = (i*73)%101+1\nlet j = n\nwhile j >= w\nlet t = d[j-w]+v\nif t > d[j]\nd[j] = t\nend\nj = j-1\nend\nend\nreturn d[n]"
+  },
+  {
+    "id": "coin_change",
+    "sizes": [
+      100,
+      1000,
+      10000
+    ],
+    "body": "array d n+1\nd[0] = 1\nfor k 1 ; 6\nlet c = k*k\nfor i c ; n+1\nd[i] = (d[i]+d[i-c])%65521\nend\nend\nreturn d[n]"
+  },
+  {
+    "id": "grid_paths",
+    "sizes": [
+      32,
+      128,
+      512
+    ],
+    "body": "array d n\nd[0] = 1\nfor i 0 ; n\nfor j 1 ; n\nd[j] = (d[j]+d[j-1])%65521\nend\nend\nreturn d[n-1]"
+  },
+  {
+    "id": "stack",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\nlet top = 0\nfor i 0 ; n\na[top] = (i*73+19)%257\ntop = top+1\nend\nlet r = 0\nwhile top > 0\ntop = top-1\nr = (r*31+a[top])%65521\nend\nreturn r"
+  },
+  {
+    "id": "queue",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\nlet head = 0\nlet tail = 0\nlet r = 0\nfor i 0 ; n\na[tail] = (i*73+19)%257\ntail = tail+1\nif i%2 == 1\nr = (r*31+a[head])%65521\nhead = head+1\nend\nend\nwhile head < tail\nr = (r*31+a[head])%65521\nhead = head+1\nend\nreturn r"
+  },
+  {
+    "id": "bitset",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a div(n+7,8)\nfor i 0 ; n\nlet j = (i*73+19)%n\nlet p = 1\nfor k 0 ; j%8\np = p*2\nend\nlet b = div(j,8)\nif div(a[b],p)%2 == 0\na[b] = a[b]+p\nend\nend\nlet r = 0\nfor i 0 ; n\nlet p = 1\nfor k 0 ; i%8\np = p*2\nend\nr = r+div(a[div(i,8)],p)%2\nend\nreturn r"
+  },
+  {
+    "id": "rle",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\nfor i 0 ; n\na[i] = div(i,7)%13\nend\nlet r = 0\nlet i = 0\nwhile i < n\nlet j = i+1\nwhile j < n && a[i] == a[j]\nj = j+1\nend\nr = (r*31+a[i])%65521\nr = (r*31+j-i)%65521\ni = j\nend\nreturn r"
+  },
+  {
+    "id": "adler32",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "let a = 1\nlet b = 0\nfor i 0 ; n\na = (a+(i*73+19)%256)%65521\nb = (b+a)%65521\nend\nreturn (a*31+b)%65521"
+  },
+  {
+    "id": "max_subarray",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "let best = 0\nlet cur = 0\nfor i 0 ; n\nlet x = (i*73+19)%257-128\ncur = cur+x\nif cur < 0\ncur = 0\nend\nif cur > best\nbest = cur\nend\nend\nreturn best"
+  },
+  {
+    "id": "sliding_window",
+    "sizes": [
+      1000,
+      10000,
+      100000
+    ],
+    "body": "array a n\nlet x = 1\nfor i 0 ; n\nx = (x*251+17)%65521\na[i] = x%257\nend\nlet t = 0\nfor i 0 ; 16\nt = t+a[i]\nend\nlet best = t\nfor i 16 ; n\nt = t+a[i]-a[i-16]\nif t > best\nbest = t\nend\nend\nreturn best"
+  }
+]
