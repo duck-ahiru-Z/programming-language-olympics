@@ -1,0 +1,491 @@
+{
+  "schema": 1,
+  "division": "championship_process_same_algorithm_v1",
+  "events": {
+    "startup": [
+      0
+    ],
+    "integer": [
+      10000,
+      100000,
+      1000000
+    ],
+    "gcd": [
+      1000,
+      10000,
+      100000
+    ],
+    "sieve": [
+      10000,
+      100000,
+      1000000
+    ],
+    "fibonacci": [
+      1000,
+      10000,
+      100000
+    ],
+    "modpow": [
+      100,
+      1000,
+      10000
+    ],
+    "collatz": [
+      100,
+      1000,
+      10000
+    ],
+    "popcount": [
+      1000,
+      10000,
+      100000
+    ],
+    "digit_sum": [
+      1000,
+      10000,
+      100000
+    ],
+    "reverse_digits": [
+      100,
+      1000,
+      10000
+    ],
+    "trial_primes": [
+      100,
+      1000,
+      10000
+    ],
+    "divisor_count": [
+      100,
+      1000,
+      10000
+    ],
+    "prefix_sum": [
+      1000,
+      10000,
+      100000
+    ],
+    "histogram": [
+      1000,
+      10000,
+      100000
+    ],
+    "linear_search": [
+      100,
+      1000,
+      10000
+    ],
+    "binary_search": [
+      1000,
+      10000,
+      100000
+    ],
+    "lower_bound": [
+      1000,
+      10000,
+      100000
+    ],
+    "bubble_sort": [
+      32,
+      128,
+      512
+    ],
+    "insertion_sort": [
+      32,
+      128,
+      512
+    ],
+    "selection_sort": [
+      32,
+      128,
+      512
+    ],
+    "shell_sort": [
+      100,
+      1000,
+      10000
+    ],
+    "counting_sort": [
+      1000,
+      10000,
+      100000
+    ],
+    "radix_sort": [
+      100,
+      1000,
+      10000
+    ],
+    "merge_sort": [
+      100,
+      1000,
+      10000
+    ],
+    "heap_sort": [
+      100,
+      1000,
+      10000
+    ],
+    "quick_sort": [
+      100,
+      1000,
+      10000
+    ],
+    "matrix_mul": [
+      8,
+      32,
+      64
+    ],
+    "transpose": [
+      16,
+      64,
+      256
+    ],
+    "dot_product": [
+      1000,
+      10000,
+      100000
+    ],
+    "convolution": [
+      32,
+      128,
+      512
+    ],
+    "polynomial": [
+      100,
+      1000,
+      10000
+    ],
+    "rolling_hash": [
+      1000,
+      10000,
+      100000
+    ],
+    "substring_naive": [
+      1000,
+      10000,
+      100000
+    ],
+    "kmp": [
+      1000,
+      10000,
+      100000
+    ],
+    "edit_distance": [
+      32,
+      128,
+      512
+    ],
+    "lcs": [
+      32,
+      128,
+      512
+    ],
+    "bfs": [
+      1000,
+      10000,
+      100000
+    ],
+    "dfs": [
+      1000,
+      10000,
+      100000
+    ],
+    "union_find": [
+      1000,
+      10000,
+      100000
+    ],
+    "dijkstra": [
+      32,
+      128,
+      512
+    ],
+    "floyd_warshall": [
+      8,
+      16,
+      32
+    ],
+    "knapsack": [
+      32,
+      128,
+      512
+    ],
+    "coin_change": [
+      100,
+      1000,
+      10000
+    ],
+    "grid_paths": [
+      32,
+      128,
+      512
+    ],
+    "stack": [
+      1000,
+      10000,
+      100000
+    ],
+    "queue": [
+      1000,
+      10000,
+      100000
+    ],
+    "bitset": [
+      1000,
+      10000,
+      100000
+    ],
+    "rle": [
+      1000,
+      10000,
+      100000
+    ],
+    "adler32": [
+      1000,
+      10000,
+      100000
+    ],
+    "max_subarray": [
+      1000,
+      10000,
+      100000
+    ],
+    "sliding_window": [
+      1000,
+      10000,
+      100000
+    ]
+  },
+  "languages": {
+    "c-gcc": {
+      "build": [
+        "gcc",
+        "-std=c17",
+        "-O2",
+        "src/championship.c",
+        "-o",
+        "build/champ-c-gcc"
+      ],
+      "run": [
+        "./build/champ-c-gcc"
+      ],
+      "versions": [
+        [
+          "gcc",
+          "--version"
+        ]
+      ]
+    },
+    "c-clang": {
+      "build": [
+        "clang",
+        "-std=c17",
+        "-O2",
+        "src/championship.c",
+        "-o",
+        "build/champ-c-clang"
+      ],
+      "run": [
+        "./build/champ-c-clang"
+      ],
+      "versions": [
+        [
+          "clang",
+          "--version"
+        ]
+      ]
+    },
+    "cpp-gcc": {
+      "build": [
+        "g++",
+        "-std=c++17",
+        "-O2",
+        "src/championship.cpp",
+        "-o",
+        "build/champ-cpp-gcc"
+      ],
+      "run": [
+        "./build/champ-cpp-gcc"
+      ],
+      "versions": [
+        [
+          "g++",
+          "--version"
+        ]
+      ]
+    },
+    "cpp-clang": {
+      "build": [
+        "clang++",
+        "-std=c++17",
+        "-O2",
+        "src/championship.cpp",
+        "-o",
+        "build/champ-cpp-clang"
+      ],
+      "run": [
+        "./build/champ-cpp-clang"
+      ],
+      "versions": [
+        [
+          "clang++",
+          "--version"
+        ]
+      ]
+    },
+    "python-cpython": {
+      "run": [
+        "python3",
+        "src/championship_impl.py"
+      ],
+      "versions": [
+        [
+          "python3",
+          "--version"
+        ]
+      ]
+    },
+    "python-pypy": {
+      "run": [
+        "pypy3",
+        "src/championship_impl.py"
+      ],
+      "versions": [
+        [
+          "pypy3",
+          "--version"
+        ]
+      ]
+    },
+    "javascript-node": {
+      "run": [
+        "node",
+        "src/championship.js"
+      ],
+      "versions": [
+        [
+          "node",
+          "--version"
+        ]
+      ]
+    },
+    "javascript-bun": {
+      "run": [
+        "bun",
+        "src/championship.js"
+      ],
+      "versions": [
+        [
+          "bun",
+          "--version"
+        ]
+      ]
+    },
+    "java-openjdk": {
+      "build": [
+        "javac",
+        "-d",
+        "build",
+        "src/Championship.java"
+      ],
+      "run": [
+        "java",
+        "-Xmx512m",
+        "-XX:ActiveProcessorCount=1",
+        "-cp",
+        "build",
+        "Championship"
+      ],
+      "versions": [
+        [
+          "java",
+          "-version"
+        ],
+        [
+          "javac",
+          "-version"
+        ]
+      ]
+    },
+    "go": {
+      "build": [
+        "go",
+        "build",
+        "-trimpath",
+        "-o",
+        "build/champ-go",
+        "src/championship.go"
+      ],
+      "run": [
+        "./build/champ-go"
+      ],
+      "versions": [
+        [
+          "go",
+          "version"
+        ]
+      ]
+    },
+    "ruby": {
+      "run": [
+        "ruby",
+        "src/championship.rb"
+      ],
+      "versions": [
+        [
+          "ruby",
+          "--version"
+        ]
+      ]
+    },
+    "php": {
+      "run": [
+        "php",
+        "src/championship.php"
+      ],
+      "versions": [
+        [
+          "php",
+          "--version"
+        ]
+      ]
+    },
+    "perl": {
+      "run": [
+        "perl",
+        "src/championship.pl"
+      ],
+      "versions": [
+        [
+          "perl",
+          "-e",
+          "print $^V"
+        ]
+      ]
+    },
+    "lua54": {
+      "run": [
+        "lua5.4",
+        "src/championship.lua"
+      ],
+      "versions": [
+        [
+          "lua5.4",
+          "-v"
+        ]
+      ]
+    },
+    "lua53": {
+      "run": [
+        "lua5.3",
+        "src/championship.lua"
+      ],
+      "versions": [
+        [
+          "lua5.3",
+          "-v"
+        ]
+      ]
+    }
+  }
+}
