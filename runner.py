@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Linux process benchmark; Python standard library only."""
+import argparse, collections, csv, datetime, fcntl, hashlib, json, math, os, platform, random, re, shutil, signal, statistics, subprocess, tempfile, time
+from pathlib import Path
+ROOT=Path(__file__).resolve().parent
+SPEC=json.loads((ROOT/'competition.json').read_text())
+ENV={'PATH':os.environ.get('PATH','/usr/bin:/bin'),'HOME':str(ROOT/'build'/'home'),'TMPDIR':str(ROOT/'build'/'tmp'),'LC_ALL':'C','TZ':'UTC','GOMAXPROCS':'1','OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1','PYTHONHASHSEED':'0','GOTOOLCHAIN':'local'}
+def now(): return datetime.datetime.now(datetime.timezone.utc).isoformat()
+def sha(b): return hashlib.sha256(b).hexdigest()
+def atomic(path,data):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=path.parent,delete=False) as f:
+        json.dump(data,f,ensure_ascii=False,indent=2,sort_keys=True); f.write('\n'); f.flush(); os.fsync(f.fileno()); tmp=f.name
+    try: os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+def expected(event,n):
+    if event=='startup': return 42
+    if event=='integer':
+        a,b,x=251,17,1
+        while n:
+            if n&1: x=(a*x+b)%65521
+            a,b=a*a%65521,(a*b+b)%65521; n//=2
+        return x
+    if event=='gcd': return sum(math.gcd(i*73%65521+1,i*97%65521+1) for i in range(1,n+1))
+    if event=='sieve': return {10000:1229,100000:9592,1000000:78498}[n]
+    raise ValueError(event)
+def execute(cmd,timeout):
+    start=time.perf_counter_ns()
+    p=subprocess.Popen(cmd,cwd=ROOT,env=ENV,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+    expired=False
+    try: out,err=p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        expired=True
+        try: os.killpg(p.pid,signal.SIGKILL)
+        except ProcessLookupError: pass
+        out,err=p.communicate()
+    except BaseException:
+        try: os.killpg(p.pid,signal.SIGKILL)
+        except ProcessLookupError: pass
+        p.communicate(); raise
+    return dict(returncode=p.returncode,timeout=expired,wall_ns=time.perf_counter_ns()-start,stdout=out.decode('utf-8','replace'),stderr=err.decode('utf-8','replace'))
+def snapshot():
+    result={'loadavg':list(os.getloadavg()), 'available_cpu_count':len(os.sched_getaffinity(0))}
+    for line in Path('/proc/meminfo').read_text().splitlines():
+        k=line.split(':')[0]
+        if k in ('MemTotal','MemAvailable','SwapTotal','SwapFree'): result[k+'_kib']=int(line.split()[1])
+    return result
+def measure(cmd,want,timeout,cpu):
+    before=snapshot()
+    with tempfile.TemporaryDirectory() as tmp:
+        p=Path(tmp)/'time.txt'
+        r=execute(['taskset','-c',str(cpu),'/usr/bin/time','-q','-f','%M %U %S %F %R','-o',str(p),'--',*cmd],timeout)
+        raw=p.read_text().strip() if p.exists() else ''
+    metrics=None
+    try:
+        rss,user,system,major,minor=raw.split()
+        metrics=dict(max_rss_kib=int(rss),user_cpu_s=float(user),system_cpu_s=float(system),major_faults=int(major),minor_faults=int(minor))
+    except ValueError: pass
+    output_meta={'stdout_bytes':len(r['stdout'].encode()),'stdout_sha256':sha(r['stdout'].encode()),'stderr_bytes':len(r['stderr'].encode()),'stderr_sha256':sha(r['stderr'].encode())}
+    if r['timeout']: status='timeout'
+    elif r['returncode']!=0: status='runtime_error'
+    elif (r['stdout'] != '' if want == '' else r['stdout'] != f'{want}\n'): status='wrong_answer'
+    elif metrics is None: status='measurement_error'
+    else: status='ok'
+    r.pop('stdout'); r.pop('stderr')
+    return dict(**r,**output_meta,status=status,metrics=metrics,expected=str(want),before=before,after=snapshot(),finished_at=now())
+def versions(lang):
+    data=[]
+    for cmd in lang['versions']:
+        if not shutil.which(cmd[0]): return None
+        r=execute(cmd,15)
+        if r['timeout'] or r['returncode']!=0: return None
+        data.append(dict(command=cmd,output=(r['stdout']+r['stderr']).strip()))
+    return data
+def host(cpu):
+    m=re.search(r'^model name\s*:\s*(.*)$',Path('/proc/cpuinfo').read_text(),re.M)
+    s=snapshot()
+    # Public-safe host facts only: omit hostname, OS release text, CPU model and boot ID.
+    return dict(kernel=platform.release(),arch=platform.machine(),available_cpu_count=len(os.sched_getaffinity(0)),selected_cpu=cpu,mem_total_kib=s['MemTotal_kib'],swap_total_kib=s['SwapTotal_kib'])
+def summary(out):
+    groups=collections.defaultdict(list)
+    for p in sorted((out/'trials').glob('*.json')):
+        r=json.loads(p.read_text()); groups[(r['event'],r['size'],r['language'])].append(r)
+    rows=[]; manifest=json.loads((out/'manifest.json').read_text()); planned=manifest['rounds']
+    for (event,size,lang),items in sorted(groups.items()):
+        measured=[i for i in items if i['phase']=='measure']; ok=[i for i in measured if i['status']=='ok']; warmup=[i for i in items if i['phase']=='warmup']
+        row=dict(event=event,size=size,language=lang,attempts=len(measured),ok=len(ok),failures=json.dumps(dict(collections.Counter(i['status'] for i in measured if i['status']!='ok')),sort_keys=True),median_wall_ms='',min_wall_ms='',max_wall_ms='',median_rss_kib='',max_rss_kib='',rank_eligible=planned>=5 and not manifest['smoke'] and len(ok)==planned and len(measured)==planned and len(warmup)==1 and warmup[0]['status']=='ok' and all(i['status']=='ok' for i in measured) and len({i['round'] for i in measured})==planned)
+        if ok:
+            times=[i['wall_ns']/1e6 for i in ok]; rss=[i['metrics']['max_rss_kib'] for i in ok]
+            row.update(median_wall_ms=statistics.median(times),min_wall_ms=min(times),max_wall_ms=max(times),median_rss_kib=statistics.median(rss),max_rss_kib=max(rss))
+        rows.append(row)
+    if rows:
+        target=out/'summary.csv'; target.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode='w',newline='',encoding='utf-8',dir=target.parent,delete=False) as f:
+            w=csv.DictWriter(f,fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows); f.flush(); os.fsync(f.fileno()); tmp=f.name
+        try: os.replace(tmp,target)
+        finally:
+            if os.path.exists(tmp): os.unlink(tmp)
+def main():
+    ap=argparse.ArgumentParser(); ap.add_argument('--out',type=Path,required=True); ap.add_argument('--rounds',type=int,default=5); ap.add_argument('--timeout',type=float,default=15); ap.add_argument('--seed',type=int,default=20261209); ap.add_argument('--cpu',type=int); ap.add_argument('--languages',nargs='+',choices=list(SPEC['languages']),default=list(SPEC['languages'])); ap.add_argument('--events',nargs='+',choices=list(SPEC['events']),default=list(SPEC['events'])); ap.add_argument('--smoke',action='store_true'); ap.add_argument('--resume',action='store_true'); args=ap.parse_args()
+    if platform.system()!='Linux' or not shutil.which('taskset') or not Path('/usr/bin/time').is_file(): ap.error('Linux, taskset, GNU time required')
+    if not 1<=args.rounds<=30 or not 0<args.timeout<=120: ap.error('rounds 1..30, timeout 0..120')
+    if len(set(args.languages))!=len(args.languages) or len(set(args.events))!=len(args.events): ap.error('duplicate selection')
+    (ROOT/'build'/'home').mkdir(parents=True,exist_ok=True); (ROOT/'build'/'tmp').mkdir(parents=True,exist_ok=True)
+    lock=(ROOT/'build'/'runner.lock').open('a')
+    try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError: ap.error('another runner is active in this checkout')
+    cpu=min(os.sched_getaffinity(0)) if args.cpu is None else args.cpu
+    if cpu not in os.sched_getaffinity(0): ap.error('CPU not available')
+    out=args.out.resolve(); mp=out/'manifest.json'
+    if args.resume and not mp.is_file(): ap.error('resume manifest not found')
+    if args.resume!=mp.exists(): ap.error('use new output directory or --resume for existing session')
+    if not args.resume and out.exists() and any(out.iterdir()): ap.error('output directory must be empty')
+    out.mkdir(parents=True,exist_ok=True)
+    langs={k:SPEC['languages'][k] for k in args.languages}; events={k:SPEC['events'][k][:1] if args.smoke else SPEC['events'][k] for k in args.events}
+    paths=[ROOT/'runner.py',ROOT/'competition.json',*sorted((ROOT/'src').glob('*'))]
+    manifest=dict(schema=1,smoke=args.smoke,division=SPEC['division'],rounds=args.rounds,seed=args.seed,timeout_s=args.timeout,languages=langs,events=events,language_order=args.languages,event_order=args.events,host=host(cpu),source_hashes={str(p.relative_to(ROOT)):sha(p.read_bytes()) for p in paths if p.is_file()},versions={k:versions(v) for k,v in langs.items()},metric='external monotonic wall time including taskset and GNU time; GNU time max RSS KiB is a per-process high-water mark, not whole-tree or WSL-wide memory',warmup='one fresh process per case',env_overrides={k:ENV[k] for k in ('LC_ALL','TZ','GOMAXPROCS','OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','PYTHONHASHSEED','GOTOOLCHAIN')},privacy='No host name, user name, home path, boot ID, or environment dump is recorded. Review raw child output before any public release.')
+    if args.resume:
+        old=json.loads(mp.read_text()); old.pop('started_at',None)
+        if old!=manifest: ap.error('environment/config/source differs; start a new session')
+    else: atomic(mp,dict(**manifest,started_at=now()))
+    (ROOT/'build').mkdir(exist_ok=True); states={}
+    for name,lang in langs.items():
+        if manifest['versions'][name] is None: states[name]='missing_tool'; continue
+        if 'build' in lang:
+        print('Build:',name,flush=True); r=execute(lang['build'],120); log={k:v for k,v in r.items() if k not in ('stdout','stderr')}; log.update(stdout_bytes=len(r['stdout'].encode()),stdout_sha256=sha(r['stdout'].encode()),stderr_bytes=len(r['stderr'].encode()),stderr_sha256=sha(r['stderr'].encode())); atomic(out/'build_logs'/f'{name}.json',log)
+            if r['timeout'] or r['returncode']!=0: states[name]='build_error'; continue
+        states[name]='ready'
+    atomic(out/'build_status.json',states)
+    for i in range(5):
+        path=out/'calibration'/f'empty-{i}.json'
+        if not path.exists(): atomic(path,measure(['/bin/true'],'',args.timeout,cpu))
+    rng=random.Random(args.seed); blocks=[(e,n) for e,sizes in events.items() for n in sizes]; rng.shuffle(blocks)
+    try:
+        for event,n in blocks:
+            want=expected(event,n)
+            for rnd in range(-1,args.rounds):
+                order=list(langs); rng.shuffle(order)
+                for pos,name in enumerate(order):
+                    phase='warmup' if rnd==-1 else 'measure'; path=out/'trials'/f'{event}--{n}--{name}--{rnd}.json'
+                    if path.exists(): continue
+                    cmd=[*langs[name]['run'],event,str(n)]; record=dict(event=event,size=n,language=name,round=rnd,phase=phase,order=pos,command=cmd)
+                    if states[name]!='ready': r=dict(status=states[name],finished_at=now())
+                    else:
+                        if snapshot()['MemAvailable_kib']<256*1024: print('Low memory: stop and resume later.',flush=True); return 3
+                        r=measure(cmd,want,args.timeout,cpu)
+                    atomic(path,dict(**record,**r)); print(f'{event}/{n} {name} {phase} {rnd}: {r["status"]}',flush=True)
+    finally: summary(out)
+    return 0
+if __name__=='__main__': raise SystemExit(main())
