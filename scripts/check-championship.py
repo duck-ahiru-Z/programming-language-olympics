@@ -1,16 +1,32 @@
 #!/usr/bin/env python3
 """Compile available participants and compare every registered case to CPython."""
-import json, shutil, subprocess, sys
+import hashlib, json, shutil, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = json.loads((ROOT / "src/championship.json").read_text())
 def run(cmd):
     return subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True, timeout=120)
+def source_hashes():
+    paths={ROOT/"src/championship.json",ROOT/"src/championship_manifest.json",
+           ROOT/"src/championship_algorithms.json",ROOT/"src/oracle_vectors.json",
+           ROOT/"src/championship_codegen.py",ROOT/"src/championship_impl.py",
+           ROOT/"scripts/check-championship.py"}
+    paths.update(ROOT/x["source"] for x in json.loads((ROOT/"src/championship_manifest.json").read_text())["implementations"])
+    return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
+
 def main():
     (ROOT / "build").mkdir(exist_ok=True)
+    (ROOT/"build"/"verification.json").unlink(missing_ok=True)
     generated = run([sys.executable, "src/championship_codegen.py"])
     if generated.returncode:
         print(generated.stderr); return 1
+    vectors=json.loads((ROOT/"src/oracle_vectors.json").read_text())
+    for event,cases in vectors.items():
+        for n,want in cases.items():
+            r=run([sys.executable,"build/championship_generated.py",event,n])
+            if r.returncode or r.stdout != f"{want}\n":
+                print(f"Independent vector failed in generated Python: {event}/{n}")
+                return 1
     passed, failed, skipped = [], [], []
     for name, cfg in SPEC["languages"].items():
         build = cfg.get("build")
@@ -39,6 +55,10 @@ def main():
             failed.append((name, *issue)); print(f"FAIL {name}: {issue[0]}/{issue[1]}")
         else:
             passed.append(name); print(f"PASS {name}: all {len(SPEC['events'])} events and registered sizes")
+    report={"schema":1,"method":"compile and compare every registered case to generated and checked-in Python; independent vectors checked separately",
+            "source_hashes":source_hashes(),"passed_runtimes":passed,"failed":failed,"skipped":skipped,
+            "verified_event_count":len(SPEC["events"])}
+    (ROOT/"build"/"verification.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     print(f"Behavior-verified: {len(passed)}; failed: {len(failed)}; skipped: {len(skipped)}")
     if skipped:
         for row in skipped: print("SKIP", *row)
