@@ -123,10 +123,11 @@ def render_rust():
             if line == "end":
                 indent -= 1
                 if indent < 1: raise ValueError(f'{item["id"]}: unmatched end')
+                lines.append("    " * indent + "}")
                 continue
             if line == "else":
                 indent -= 1
-                lines.append("    " * indent + "else {")
+                lines.append("    " * indent + "} else {")
                 indent += 1
                 continue
             match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
