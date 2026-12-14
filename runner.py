@@ -90,7 +90,7 @@ def summary(out):
     rows=[]; manifest=json.loads((out/'manifest.json').read_text()); planned=manifest['rounds']
     for (event,size,lang),items in sorted(groups.items()):
         measured=[i for i in items if i['phase']=='measure']; ok=[i for i in measured if i['status']=='ok']; warmup=[i for i in items if i['phase']=='warmup']
-        row=dict(event=event,size=size,language=lang,attempts=len(measured),ok=len(ok),failures=json.dumps(dict(collections.Counter(i['status'] for i in measured if i['status']!='ok')),sort_keys=True),median_wall_ms='',min_wall_ms='',max_wall_ms='',median_rss_kib='',max_rss_kib='',rank_eligible=planned>=5 and not manifest['smoke'] and len(ok)==planned and len(measured)==planned and len(warmup)==1 and warmup[0]['status']=='ok' and all(i['status']=='ok' for i in measured) and len({i['round'] for i in measured})==planned)
+        row=dict(event=event,size=size,language=lang,attempts=len(measured),ok=len(ok),failures=json.dumps(dict(collections.Counter(i['status'] for i in measured if i['status']!='ok')),sort_keys=True),median_wall_ms='',min_wall_ms='',max_wall_ms='',median_rss_kib='',max_rss_kib='',rank_eligible=planned>=5 and not manifest['smoke'] and not manifest['division'].startswith('championship') and len(ok)==planned and len(measured)==planned and len(warmup)==1 and warmup[0]['status']=='ok' and all(i['status']=='ok' for i in measured) and len({i['round'] for i in measured})==planned)
         if ok:
             times=[i['wall_ns']/1e6 for i in ok]; rss=[i['metrics']['max_rss_kib'] for i in ok]
             row.update(median_wall_ms=statistics.median(times),min_wall_ms=min(times),max_wall_ms=max(times),median_rss_kib=statistics.median(rss),max_rss_kib=max(rss))
@@ -119,7 +119,7 @@ def main():
     if not args.resume and out.exists() and any(out.iterdir()): ap.error('output directory must be empty')
     out.mkdir(parents=True,exist_ok=True)
     langs={k:SPEC['languages'][k] for k in args.languages}; events={k:SPEC['events'][k][:1] if args.smoke else SPEC['events'][k] for k in args.events}
-    paths=[ROOT/'runner.py',ROOT/'competition.json',*sorted((ROOT/'src').glob('*'))]
+    paths=[ROOT/'runner.py',ROOT/'competition.json',ROOT/'championship.py',*sorted((ROOT/'src').glob('*'))]
     manifest=dict(schema=1,smoke=args.smoke,division=SPEC['division'],rounds=args.rounds,seed=args.seed,timeout_s=args.timeout,languages=langs,events=events,language_order=args.languages,event_order=args.events,host=host(cpu),source_hashes={str(p.relative_to(ROOT)):sha(p.read_bytes()) for p in paths if p.is_file()},versions={k:versions(v) for k,v in langs.items()},metric='external monotonic wall time including taskset and GNU time; GNU time max RSS KiB is a per-process high-water mark, not whole-tree or WSL-wide memory',warmup='one fresh process per case',env_overrides={k:ENV[k] for k in ('LC_ALL','TZ','GOMAXPROCS','OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','PYTHONHASHSEED','GOTOOLCHAIN')},privacy='No host name, user name, home path, boot ID, or environment dump is recorded. Review raw child output before any public release.')
     if args.resume:
         old=json.loads(mp.read_text()); old.pop('started_at',None)
