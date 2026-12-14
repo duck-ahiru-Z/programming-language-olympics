@@ -168,10 +168,37 @@ def render_rust():
 
 
 def simple_div_expression(text, target):
-    pattern = r"\bdiv\(([^,()]+),\s*([^()]+)\)"
-    while re.search(pattern, text):
-        text = re.sub(pattern, lambda m: target(m.group(1).strip(), m.group(2).strip()), text)
-    return text
+    """Translate nested DSL div(a, b) calls without splitting inside indexes."""
+    out = []
+    i = 0
+    while i < len(text):
+        match = re.match(r"div\s*\(", text[i:])
+        if not match or (i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_")):
+            out.append(text[i])
+            i += 1
+            continue
+
+        open_paren = i + match.end() - 1
+        depth = 1
+        comma = None
+        j = open_paren + 1
+        while j < len(text) and depth:
+            char = text[j]
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            elif char == "," and depth == 1 and comma is None:
+                comma = j
+            j += 1
+        if depth or comma is None:
+            raise ValueError("malformed div expression: " + text)
+
+        left = simple_div_expression(text[open_paren + 1:comma].strip(), target)
+        right = simple_div_expression(text[comma + 1:j - 1].strip(), target)
+        out.append(target(left, right))
+        i = j
+    return "".join(out)
 
 def nim_expression(text):
     text = text.replace("&&", " and ").replace("||", " or ").replace("%", " mod ")
