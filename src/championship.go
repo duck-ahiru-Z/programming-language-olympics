@@ -18,7 +18,7 @@ func e_gcd(n int) int {
   for i:=1; i<n+1; i++ {
     a := (i*73)%65521+1
     b := (i*97)%65521+1
-    while b != 0 {
+    for b != 0 {
       t := a%b
       a = b
       b = t
@@ -29,12 +29,12 @@ func e_gcd(n int) int {
 }
 
 func e_sieve(n int) int {
-  m := make([]int,n+1)
+  m := make([]byte,n+1)
   p := 2
-  while p*p <= n {
+  for p*p <= n {
     if m[p] == 0 {
       j := p*p
-      while j <= n {
+      for j <= n {
         m[j] = 1
         j = j+p
       }
@@ -67,7 +67,7 @@ func e_modpow(n int) int {
     a := i%127+1
     b := i
     t := 1
-    while b > 0 {
+    for b > 0 {
       if b%2 == 1 {
         t = (t*a)%32749
       }
@@ -83,7 +83,7 @@ func e_collatz(n int) int {
   r := 0
   for i:=1; i<n+1; i++ {
     x := i
-    while x > 1 {
+    for x > 1 {
       if x%2 == 0 {
         x = divi(x,2)
       } else {
@@ -99,7 +99,7 @@ func e_popcount(n int) int {
   r := 0
   for i:=0; i<n; i++ {
     x := i
-    while x > 0 {
+    for x > 0 {
       r = r+x%2
       x = divi(x,2)
     }
@@ -111,7 +111,7 @@ func e_digit_sum(n int) int {
   r := 0
   for i:=0; i<n; i++ {
     x := i
-    while x > 0 {
+    for x > 0 {
       r = r+x%10
       x = divi(x,10)
     }
@@ -124,7 +124,7 @@ func e_reverse_digits(n int) int {
   for i:=0; i<n; i++ {
     x := i
     t := 0
-    while x > 0 {
+    for x > 0 {
       t = t*10+x%10
       x = divi(x,10)
     }
@@ -137,7 +137,7 @@ func e_trial_primes(n int) int {
   r := 0
   for i:=2; i<n+1; i++ {
     p := 2
-    while p*p <= i && i%p != 0 {
+    for p*p <= i && i%p != 0 {
       p = p+1
     }
     if p*p > i {
@@ -151,7 +151,7 @@ func e_divisor_count(n int) int {
   r := 0
   for i:=1; i<n+1; i++ {
     d := 1
-    while d*d <= i {
+    for d*d <= i {
       if i%d == 0 {
         r = r+1
         if d*d != i {
@@ -211,7 +211,7 @@ func e_linear_search(n int) int {
   r := 0
   for k:=0; k<257; k++ {
     i := 0
-    while i < n && a[i] != k {
+    for i < n && a[i] != k {
       i = i+1
     }
     r = (r*31+i)%65521
@@ -229,7 +229,7 @@ func e_binary_search(n int) int {
     lo := 0
     hi := n
     target := (k*73)%(n*2)
-    while lo < hi {
+    for lo < hi {
       m := divi(lo+hi,2)
       if a[m] < target {
         lo = m+1
@@ -256,7 +256,7 @@ func e_lower_bound(n int) int {
     lo := 0
     hi := n
     target := (k*73)%(n+1)
-    while lo < hi {
+    for lo < hi {
       m := divi(lo+hi,2)
       if a[m] < target {
         lo = m+1
@@ -302,7 +302,7 @@ func e_insertion_sort(n int) int {
   for i:=1; i<n; i++ {
     t := a[i]
     j := i
-    while j > 0 && a[j-1] > t {
+    for j > 0 && a[j-1] > t {
       a[j] = a[j-1]
       j = j-1
     }
@@ -348,11 +348,11 @@ func e_shell_sort(n int) int {
     a[i] = x%257
   }
   gap := divi(n,2)
-  while gap > 0 {
+  for gap > 0 {
     for i:=gap; i<n; i++ {
       t := a[i]
       j := i
-      while j >= gap && a[j-gap] > t {
+      for j >= gap && a[j-gap] > t {
         a[j] = a[j-gap]
         j = j-gap
       }
@@ -402,7 +402,7 @@ func e_radix_sort(n int) int {
   b := make([]int,n)
   h := make([]int,16)
   base := 1
-  while base <= 256 {
+  for base <= 256 {
     for i:=0; i<16; i++ {
       h[i] = 0
     }
@@ -442,9 +442,9 @@ func e_merge_sort(n int) int {
   }
   b := make([]int,n)
   w := 1
-  while w < n {
+  for w < n {
     lo := 0
-    while lo < n {
+    for lo < n {
       mid := lo+w
       hi := lo+2*w
       if mid > n {
@@ -487,7 +487,7 @@ func e_heap_sort(n int) int {
   }
   start := divi(n,2)
   stop := n
-  while stop > 1 {
+  for stop > 1 {
     p := 0
     if start > 0 {
       start = start-1
@@ -498,7 +498,7 @@ func e_heap_sort(n int) int {
       a[0] = a[stop]
       a[stop] = t
     }
-    while p*2+1 < stop {
+    for p*2+1 < stop {
       c := p*2+1
       if c+1 < stop && a[c] < a[c+1] {
         c = c+1
@@ -532,7 +532,7 @@ func e_quick_sort(n int) int {
   top := 1
   ls[0] = 0
   hs[0] = n-1
-  while top > 0 {
+  for top > 0 {
     top = top-1
     lo := ls[top]
     hi := hs[top]
@@ -699,7 +699,7 @@ func e_substring_naive(n int) int {
   r := 0
   for i:=0; i<n-7; i++ {
     j := 0
-    while j < 8 && a[i+j] == b[j] {
+    for j < 8 && a[i+j] == b[j] {
       j = j+1
     }
     if j == 8 {
@@ -721,7 +721,7 @@ func e_kmp(n int) int {
   }
   j := 0
   for i:=1; i<8; i++ {
-    while j > 0 && b[i] != b[j] {
+    for j > 0 && b[i] != b[j] {
       j = pi[j-1]
     }
     if b[i] == b[j] {
@@ -732,7 +732,7 @@ func e_kmp(n int) int {
   j = 0
   r := 0
   for i:=0; i<n; i++ {
-    while j > 0 && a[i] != b[j] {
+    for j > 0 && a[i] != b[j] {
       j = pi[j-1]
     }
     if a[i] == b[j] {
@@ -810,7 +810,7 @@ func e_bfs(n int) int {
   q[0] = 0
   seen[0] = 1
   r := 0
-  while head < tail {
+  for head < tail {
     u := q[head]
     head = head+1
     r = (r*31+u)%65521
@@ -833,7 +833,7 @@ func e_dfs(n int) int {
   q[0] = 0
   seen[0] = 1
   r := 0
-  while tail > 0 {
+  for tail > 0 {
     tail = tail-1
     u := q[tail]
     r = (r*31+u)%65521
@@ -858,11 +858,11 @@ func e_union_find(n int) int {
   for i:=0; i<n; i++ {
     a := i
     b := (i*73+19)%n
-    while p[a] != a {
+    for p[a] != a {
       p[a] = p[p[a]]
       a = p[a]
     }
-    while p[b] != b {
+    for p[b] != b {
       p[b] = p[p[b]]
       b = p[b]
     }
@@ -937,7 +937,7 @@ func e_knapsack(n int) int {
     w := i%31+1
     v := (i*73)%101+1
     j := n
-    while j >= w {
+    for j >= w {
       t := d[j-w]+v
       if t > d[j] {
         d[j] = t
@@ -979,7 +979,7 @@ func e_stack(n int) int {
     top = top+1
   }
   r := 0
-  while top > 0 {
+  for top > 0 {
     top = top-1
     r = (r*31+a[top])%65521
   }
@@ -999,7 +999,7 @@ func e_queue(n int) int {
       head = head+1
     }
   }
-  while head < tail {
+  for head < tail {
     r = (r*31+a[head])%65521
     head = head+1
   }
@@ -1037,9 +1037,9 @@ func e_rle(n int) int {
   }
   r := 0
   i := 0
-  while i < n {
+  for i < n {
     j := i+1
-    while j < n && a[i] == a[j] {
+    for j < n && a[i] == a[j] {
       j = j+1
     }
     r = (r*31+a[i])%65521
