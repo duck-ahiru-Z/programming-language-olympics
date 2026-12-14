@@ -486,6 +486,25 @@
           "-v"
         ]
       ]
+    },
+    "rust": {
+      "build": [
+        "rustc",
+        "-O",
+        "--edition=2021",
+        "build/championship_generated.rs",
+        "-o",
+        "build/champ-rust"
+      ],
+      "run": [
+        "./build/champ-rust"
+      ],
+      "versions": [
+        [
+          "rustc",
+          "--version"
+        ]
+      ]
     }
   }
 }
