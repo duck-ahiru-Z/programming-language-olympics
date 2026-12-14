@@ -505,6 +505,72 @@
           "--version"
         ]
       ]
+    },
+    "nim-gcc": {
+      "build": [
+        "nim",
+        "c",
+        "--hints:off",
+        "--warnings:off",
+        "--cc:gcc",
+        "--out:build/champ-nim-gcc",
+        "build/championship_generated.nim"
+      ],
+      "run": [
+        "./build/champ-nim-gcc"
+      ],
+      "versions": [
+        [
+          "nim",
+          "--version"
+        ],
+        [
+          "gcc",
+          "--version"
+        ]
+      ]
+    },
+    "nim-clang": {
+      "build": [
+        "nim",
+        "c",
+        "--hints:off",
+        "--warnings:off",
+        "--cc:clang",
+        "--out:build/champ-nim-clang",
+        "build/championship_generated.nim"
+      ],
+      "run": [
+        "./build/champ-nim-clang"
+      ],
+      "versions": [
+        [
+          "nim",
+          "--version"
+        ],
+        [
+          "clang",
+          "--version"
+        ]
+      ]
+    },
+    "d-gdc": {
+      "build": [
+        "gdc",
+        "-O2",
+        "-o",
+        "build/champ-d-gdc",
+        "build/championship_generated.d"
+      ],
+      "run": [
+        "./build/champ-d-gdc"
+      ],
+      "versions": [
+        [
+          "gdc",
+          "--version"
+        ]
+      ]
     }
   }
 }
