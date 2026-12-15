@@ -1285,11 +1285,8 @@
     },
     "fortran-flang": {
       "build": [
-        "flang-new-18",
-        "-O2",
-        "build/championship_generated.f90",
-        "-o",
-        "build/champ-flang"
+        "python3",
+        "scripts/build-flang.py"
       ],
       "run": [
         "./build/champ-flang"
