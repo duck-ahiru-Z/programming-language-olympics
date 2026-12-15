@@ -5760,7 +5760,10 @@
       "language": "C",
       "source": "src/championship.c",
       "tool": "chibicc",
-      "compile_flags": [],
+      "compile_flags": [
+        "-o",
+        "build/champ-chibicc"
+      ],
       "events": [
         "startup",
         "integer",
