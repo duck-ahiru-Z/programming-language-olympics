@@ -957,6 +957,51 @@
           "version"
         ]
       ]
+    },
+    "groovy-jvm": {
+      "build": [
+        "groovyc",
+        "-d",
+        "build",
+        "build/championship_generated.groovy"
+      ],
+      "run": [
+        "java",
+        "-cp",
+        "build:/usr/share/java/groovy-all.jar",
+        "Championship"
+      ],
+      "versions": [
+        [
+          "groovy",
+          "--version"
+        ]
+      ]
+    },
+    "haxe-neko": {
+      "build": [
+        "haxe",
+        "-cp",
+        "build",
+        "-main",
+        "Championship",
+        "-neko",
+        "build/champ-haxe.n"
+      ],
+      "run": [
+        "neko",
+        "build/champ-haxe.n"
+      ],
+      "versions": [
+        [
+          "haxe",
+          "--version"
+        ],
+        [
+          "neko",
+          "-version"
+        ]
+      ]
     }
   }
 }
