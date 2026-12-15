@@ -3170,7 +3170,7 @@ def render_algol():
                         init = f"FOR z{serial} FROM 0 TO {value} - 1 DO {key}[z{serial}] := 0 OD;\n"
                     rest_block = block()
                     scopes.pop()
-                    out.append(f"BEGIN\n{pad(decl)}\n{pad(init + ';'.join(rest_block) + ';')}\nEND")
+                    out.append(f"BEGIN\n{pad(decl)}\n{pad(init + ';\n'.join(rest_block))}\nEND")
                     break
                 m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
                 if m:
@@ -3183,7 +3183,7 @@ def render_algol():
                     if pos >= len(source) or source[pos] != "end":
                         raise ValueError("unclosed Algol for")
                     pos += 1
-                    out.append(f"FOR {key} FROM {start} TO {stop} - 1 DO\n{pad(';'.join(body) + ';')}\nOD")
+                    out.append(f"FOR {key} FROM {start} TO {stop} - 1 DO\n{pad(';\n'.join(body))}\nOD")
                     continue
                 m = re.fullmatch(r"(if|while)\s+(.+)", line)
                 if m:
@@ -3193,16 +3193,16 @@ def render_algol():
                     body = block()
                     scopes.pop()
                     if kind == "if":
-                        text = f"IF {cond} THEN\n{pad(';'.join(body) + ';')}"
+                        text = f"IF {cond} THEN\n{pad(';\n'.join(body))}"
                         if pos < len(source) and source[pos] == "else":
                             pos += 1
                             scopes.append({})
                             other = block()
                             scopes.pop()
-                            text += f"\nELSE\n{pad(';'.join(other) + ';')}"
+                            text += f"\nELSE\n{pad(';\n'.join(other))}"
                         text += "\nFI"
                     else:
-                        text = f"WHILE {cond} DO\n{pad(';'.join(body) + ';')}\nOD"
+                        text = f"WHILE {cond} DO\n{pad(';\n'.join(body))}\nOD"
                     if pos >= len(source) or source[pos] != "end":
                         raise ValueError("unclosed Algol block")
                     pos += 1
