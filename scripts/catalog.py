@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 def hashes(spec, entries):
-    paths={ROOT/"scripts/build-gleam.sh",ROOT/"scripts/run-gleam.sh",ROOT/"src/championship.json",ROOT/"src/championship_manifest.json",
+    paths={ROOT/"src/extended_oracle.py",ROOT/"scripts/update-coverage.py",ROOT/"scripts/build-gleam.sh",ROOT/"scripts/run-gleam.sh",ROOT/"src/championship.json",ROOT/"src/championship_manifest.json",
            ROOT/"src/championship_algorithms.json",ROOT/"src/oracle_vectors.json",
            ROOT/"src/championship_codegen.py",ROOT/"src/championship_impl.py",
            ROOT/"scripts/check-championship.py",ROOT/"scripts/build-flang.py",ROOT/"src/champ-fsharp.fsproj",ROOT/"src/champ-csharp-dotnet.csproj",ROOT/"src/champ-vb.vbproj",ROOT/"scripts/build-objc.sh",ROOT/"scripts/run-mit-scheme.sh",ROOT/"scripts/build-objc.sh",ROOT/"scripts/build-objc-gcc.sh",ROOT/"scripts/run-postscript.sh",ROOT/"scripts/build-fennel.py",ROOT/"scripts/build-chibicc.sh",ROOT/"src/independent_oracle.py",ROOT/"src/ranking_policy.json"}
