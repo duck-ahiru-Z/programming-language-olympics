@@ -10,11 +10,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: vlang/setup-v@663cc08827d1fc0532ee755b4dedbb183c11d06a
-        with:
-          version: '0.4.12'
-          token: ${{ github.token }}
-          cache: false
+      - name: Install V release
+        run: |
+          curl --fail --location --retry 3 https://github.com/vlang/v/releases/download/0.4.12/v_linux.zip -o "$RUNNER_TEMP/v.zip"
+          unzip -q "$RUNNER_TEMP/v.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/v" >> "$GITHUB_PATH"
       - run: |
           python3 src/championship_codegen.py --target v
           v -prod -o build/champ-v build/championship_generated.v
