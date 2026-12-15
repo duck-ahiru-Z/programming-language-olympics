@@ -27,7 +27,10 @@ def expected(event,n):
     raise ValueError(event)
 def execute(cmd,timeout):
     start=time.perf_counter_ns()
-    p=subprocess.Popen(cmd,cwd=ROOT,env=ENV,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+    try:
+        p=subprocess.Popen(cmd,cwd=ROOT,env=ENV,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+    except OSError as exc:
+        return dict(returncode=127,timeout=False,wall_ns=time.perf_counter_ns()-start,stdout='',stderr=str(exc))
     expired=False
     try: out,err=p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -71,7 +74,9 @@ def versions(lang):
         if not shutil.which(cmd[0]): return None
         r=execute(cmd,15)
         if r['timeout'] or r['returncode']!=0: return None
-        data.append(dict(command=cmd,output=(r['stdout']+r['stderr']).strip()))
+        output=(r['stdout']+r['stderr']).strip().replace(str(ROOT),'<repo>').replace(str(Path.home()),'<home>')
+        output=re.sub(r'/(?:home|Users|root)/[^\s]+','<path>',output)[:8192]
+        data.append(dict(command=cmd,output=output))
     return data
 def host(cpu):
     s=snapshot()
@@ -83,6 +88,26 @@ def host(cpu):
             if key in ('ID','VERSION_ID','PRETTY_NAME'): os_info[key.lower()]=value.strip().strip('"')
     # Keep reproducibility-relevant platform facts; omit host name, user paths and IDs.
     return dict(kernel=platform.release(),arch=platform.machine(),cpu_model=cpu_match.group(1) if cpu_match else None,os=os_info,is_wsl='microsoft' in platform.release().lower(),available_cpu_count=len(os.sched_getaffinity(0)),selected_cpu=cpu,mem_total_kib=s['MemTotal_kib'],swap_total_kib=s['SwapTotal_kib'])
+REVIEW_FILES = ('src/championship.json','src/championship_algorithms.json',
+                'src/championship_codegen.py','src/championship_impl.py',
+                'src/independent_oracle.py','src/oracle_vectors.json')
+
+def ranking_review(hashes, championship):
+    """Require explicit review of the exact source and oracle versions."""
+    vectors=json.loads((ROOT/'src/oracle_vectors.json').read_text())
+    policy=json.loads((ROOT/'src/ranking_policy.json').read_text())
+    result={}
+    for event in json.loads((ROOT/'src/championship.json').read_text())['events']:
+        reasons=[]
+        if not championship: reasons.append('not_formal_championship')
+        if len(vectors.get(event,{}))<2: reasons.append('independent_oracle_insufficient')
+        reviewed=policy.get('reviewed_events',{}).get(event,{})
+        if not policy.get('approved',False) or not all(
+            hashes.get(path) and reviewed.get(path)==hashes[path] for path in REVIEW_FILES
+        ): reasons.append('oracle_review_not_approved_for_sources')
+        result[event]=reasons
+    return result
+
 def summary(out):
     groups=collections.defaultdict(list)
     for p in sorted((out/'trials').glob('*.json')):
@@ -90,7 +115,14 @@ def summary(out):
     rows=[]; manifest=json.loads((out/'manifest.json').read_text()); planned=manifest['rounds']
     for (event,size,lang),items in sorted(groups.items()):
         measured=[i for i in items if i['phase']=='measure']; ok=[i for i in measured if i['status']=='ok']; warmup=[i for i in items if i['phase']=='warmup']
-        row=dict(event=event,size=size,language=lang,attempts=len(measured),ok=len(ok),failures=json.dumps(dict(collections.Counter(i['status'] for i in measured if i['status']!='ok')),sort_keys=True),median_wall_ms='',min_wall_ms='',max_wall_ms='',median_rss_kib='',max_rss_kib='',rank_eligible=planned>=5 and not manifest['smoke'] and not manifest['division'].startswith('championship') and len(ok)==planned and len(measured)==planned and len(warmup)==1 and warmup[0]['status']=='ok' and all(i['status']=='ok' for i in measured) and len({i['round'] for i in measured})==planned)
+        reasons=list(manifest.get('ranking_review',{}).get(event,['ranking_review_missing']))
+        if not manifest['division'].startswith('championship') and 'not_formal_championship' not in reasons: reasons.append('not_formal_championship')
+        if planned<5: reasons.append('too_few_rounds')
+        if manifest['smoke']: reasons.append('smoke_run')
+        if len(warmup)!=1 or warmup[0]['status']!='ok': reasons.append('warmup_missing_or_failed')
+        if len(measured)!=planned or {i['round'] for i in measured}!=set(range(planned)): reasons.append('incomplete_rounds')
+        if any(i['status']!='ok' for i in measured): reasons.append('trial_failure')
+        row=dict(event=event,size=size,language=lang,attempts=len(measured),ok=len(ok),failures=json.dumps(dict(collections.Counter(i['status'] for i in measured if i['status']!='ok')),sort_keys=True),median_wall_ms='',min_wall_ms='',max_wall_ms='',median_rss_kib='',max_rss_kib='',rank_eligible=not reasons,rank_exclusion_reasons=json.dumps(reasons,ensure_ascii=False))
         if ok:
             times=[i['wall_ns']/1e6 for i in ok]; rss=[i['metrics']['max_rss_kib'] for i in ok]
             row.update(median_wall_ms=statistics.median(times),min_wall_ms=min(times),max_wall_ms=max(times),median_rss_kib=statistics.median(rss),max_rss_kib=max(rss))
@@ -114,6 +146,8 @@ def main():
     except BlockingIOError: ap.error('another runner is active in this checkout')
     cpu=min(os.sched_getaffinity(0)) if args.cpu is None else args.cpu
     if cpu not in os.sched_getaffinity(0): ap.error('CPU not available')
+    run_started=time.monotonic()
+    deadline=run_started+args.max_runtime
     out=args.out.resolve(); mp=out/'manifest.json'
     if args.resume and not mp.is_file(): ap.error('resume manifest not found')
     if args.resume!=mp.exists(): ap.error('use new output directory or --resume for existing session')
@@ -121,11 +155,12 @@ def main():
     out.mkdir(parents=True,exist_ok=True)
     langs={k:SPEC['languages'][k] for k in args.languages}; events={k:SPEC['events'][k][:1] if args.smoke else SPEC['events'][k] for k in args.events}
     attempts=len(langs)*sum(len(v) for v in events.values())*(args.rounds+1)
-    estimate=attempts*args.timeout+120*sum('build' in v for v in langs.values())+15*sum(len(v['versions']) for v in langs.values())+5*args.timeout
+    estimate=attempts*args.timeout+600*sum('build' in v for v in langs.values())+15*sum(len(v['versions']) for v in langs.values())+5*args.timeout
     print(f'Plan: {len(langs)} runtimes, {len(events)} events, {sum(len(v) for v in events.values())} event-size cases, {args.rounds} measured rounds + warmup = {attempts} attempts; timeout ceiling about {estimate/3600:.1f} hours; configured runtime cap {args.max_runtime/3600:.1f} hours.',flush=True)
     if estimate>args.max_runtime: ap.error(f'estimated worst-case duration exceeds --max-runtime; increase the cap or reduce scope (estimate {estimate:.0f}s)')
-    paths=[ROOT/'runner.py',ROOT/'competition.json',ROOT/'championship.py',*sorted((ROOT/'src').glob('*'))]
+    paths=[ROOT/'runner.py',ROOT/'competition.json',ROOT/'championship.py',*sorted((ROOT/'src').glob('*')), *sorted((ROOT/'scripts').glob('*.py')), *sorted((ROOT/'scripts').glob('*.sh'))]
     manifest=dict(schema=1,smoke=args.smoke,division=SPEC['division'],rounds=args.rounds,seed=args.seed,timeout_s=args.timeout,max_runtime_s=args.max_runtime,languages=langs,events=events,language_order=args.languages,event_order=args.events,host=host(cpu),source_hashes={str(p.relative_to(ROOT)):sha(p.read_bytes()) for p in paths if p.is_file()},versions={k:versions(v) for k,v in langs.items()},metric='external monotonic wall time including taskset and GNU time; GNU time max RSS KiB is a per-process high-water mark, not whole-tree or WSL-wide memory',warmup='one fresh process per case',env_overrides={k:ENV[k] for k in ('LC_ALL','TZ','GOMAXPROCS','OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','PYTHONHASHSEED','GOTOOLCHAIN')},privacy='No host name, user name, home path, boot ID, or environment dump is recorded. Review raw child output before any public release.')
+    manifest['ranking_review']=ranking_review(manifest['source_hashes'],SPEC['division'].startswith('championship')) if (ROOT/'src/ranking_policy.json').is_file() else {}
     if args.resume:
         old=json.loads(mp.read_text()); old.pop('started_at',None); old.pop('max_runtime_s',None)
         comparable=dict(manifest); comparable.pop('max_runtime_s',None)
@@ -135,14 +170,15 @@ def main():
     for name,lang in langs.items():
         if manifest['versions'][name] is None: states[name]='missing_tool'; continue
         if 'build' in lang:
-            print('Build:',name,flush=True); r=execute(lang['build'],120); log={k:v for k,v in r.items() if k not in ('stdout','stderr')}; log.update(stdout_bytes=len(r['stdout'].encode()),stdout_sha256=sha(r['stdout'].encode()),stderr_bytes=len(r['stderr'].encode()),stderr_sha256=sha(r['stderr'].encode())); atomic(out/'build_logs'/f'{name}.json',log)
+            remaining=deadline-time.monotonic()
+            if remaining<=0: print('Runtime cap reached before build.',flush=True); return 3
+            print('Build:',name,flush=True); r=execute(lang['build'],min(600,remaining)); log={k:v for k,v in r.items() if k not in ('stdout','stderr')}; log.update(stdout_bytes=len(r['stdout'].encode()),stdout_sha256=sha(r['stdout'].encode()),stderr_bytes=len(r['stderr'].encode()),stderr_sha256=sha(r['stderr'].encode())); atomic(out/'build_logs'/f'{name}.json',log)
             if r['timeout'] or r['returncode']!=0: states[name]='build_error'; continue
         states[name]='ready'
     atomic(out/'build_status.json',states)
     for i in range(5):
         path=out/'calibration'/f'empty-{i}.json'
         if not path.exists(): atomic(path,measure(['/bin/true'],'',args.timeout,cpu))
-    run_started=time.monotonic()
     rng=random.Random(args.seed); blocks=[(e,n) for e,sizes in events.items() for n in sizes]; rng.shuffle(blocks)
     try:
         for event,n in blocks:
