@@ -4445,7 +4445,7 @@ def modula_name(name):
 def modula_value(node):
     if isinstance(node,ast.Constant) and isinstance(node.value,int):return str(node.value)
     if isinstance(node,ast.Name):return "n" if node.id=="n" else modula_name(node.id)
-    if isinstance(node,ast.Subscript):return f"A{modula_name(node.value.id)}[{modula_value(node.slice)}]"
+    if isinstance(node,ast.Subscript):return f"{modula_name(node.value.id)}^[{modula_value(node.slice)}]"
     if isinstance(node,ast.BinOp):
         op={ast.Add:"+",ast.Sub:"-",ast.Mult:"*",ast.Mod:" MOD "}.get(type(node.op))
         if op:return f"({modula_value(node.left)}{op}{modula_value(node.right)})"
@@ -4464,9 +4464,11 @@ def render_modula():
         raise ValueError("Modula-2 event identifiers differ")
     expr=lambda s:modula_value(parse_dsl_expression(s))
     lines=["MODULE Championship;",
+           "FROM SYSTEM IMPORT ADDRESS, TSIZE;",
+           "FROM Storage IMPORT ALLOCATE;",
            "FROM Args IMPORT GetArg;",
            "FROM InOut IMPORT WriteInt, WriteLn;",
-
+           "TYPE Vec = POINTER TO ARRAY [0..1000001] OF INTEGER;",
            "PROCEDURE Equal(a, b: ARRAY OF CHAR): BOOLEAN;",
            "VAR i: CARDINAL;",
            "BEGIN",
@@ -4479,8 +4481,6 @@ def render_modula():
            "  END;",
            "  RETURN i > HIGH(b)",
            "END Equal;",""]
-    array_names=sorted({m.group(1) for item in algorithms for line in item["body"].splitlines() if (m:=re.match(r"\s*(?:array|byte)\s+(\w+)",line))})
-    lines[4:4]=["TYPE Vec = ARRAY [0..1000001] OF INTEGER;", "VAR "+", ".join("A"+modula_name(n) for n in array_names)+": Vec;"]
     names=["E"+x["id"].replace("_","X") for x in algorithms]
     if len(set(names))!=len(names):raise ValueError("Modula-2 procedure collision")
     for item,proc in zip(algorithms,names):
@@ -4524,7 +4524,10 @@ def render_modula():
             m=re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)",line)
             if m:
                 _,name,size=m.groups()
-                out.append(pad+f"idx := 0; WHILE idx < {expr(size)} DO A{modula_name(name)}[idx] := 0; INC(idx) END;")
+                out.append(pad+f"ALLOCATE(addr, VAL(CARDINAL, {expr(size)}) * TSIZE(INTEGER));")
+                out.append(pad+"IF addr = NIL THEN HALT END;")
+                out.append(pad+f"{modula_name(name)} := Vec(addr);")
+                out.append(pad+f"idx := 0; WHILE idx < {expr(size)} DO {modula_name(name)}^[idx] := 0; INC(idx) END;")
                 continue
             m=re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)",line)
             if m:
@@ -4552,11 +4555,10 @@ def render_modula():
         rewritten=[]
         for line in out:
             rewritten.append(line)
-        params="".join("; VAR A"+modula_name(v)+": ARRAY OF INTEGER" for v in sorted(arrays))
-        lines.append(f"PROCEDURE {proc}(n: INTEGER{params}): INTEGER;")
-        lines.append("VAR idx: INTEGER;")
+        lines.append(f"PROCEDURE {proc}(n: INTEGER): INTEGER;")
+        lines.append("VAR idx: INTEGER; addr: ADDRESS;")
         if variables:lines.append("    "+", ".join(modula_name(v) for v in sorted(variables))+": INTEGER;")
-
+        if arrays:lines.append("    "+", ".join(modula_name(v) for v in sorted(arrays))+": Vec;")
         if temps:lines.append("    "+", ".join(temps)+": BOOLEAN;")
         lines.append("BEGIN")
         lines.extend(rewritten)
@@ -4573,9 +4575,7 @@ def render_modula():
                   "  END;",
                   "  found := FALSE; result := 0;"])
     for item,proc in zip(algorithms,names):
-        arrays=sorted({m.group(1) for line in item["body"].splitlines() if (m:=re.match(r"\s*(?:array|byte)\s+(\w+)",line))})
-        args="".join(", A"+modula_name(v) for v in arrays)
-        lines.append(f'  IF Equal(event, "{item["id"]}") THEN result := {proc}(n{args}); found := TRUE END;')
+        lines.append(f'  IF Equal(event, "{item["id"]}") THEN result := {proc}(n); found := TRUE END;')
     lines.extend(["  IF NOT found THEN HALT END;","  WriteInt(result, 0); WriteLn","END Championship.",""])
     return "\n".join(lines)
 
