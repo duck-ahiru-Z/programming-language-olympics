@@ -4194,9 +4194,9 @@ def postscript_value(node):
         for right in values[1:]:
             left=values[0]
             if isinstance(node.op,ast.And):
-                values[0]=f"{{ {left} }} {{ {right} }} {{ false }} ifelse"
+                values[0]=f"{left} {{ {right} }} {{ false }} ifelse"
             else:
-                values[0]=f"{{ {left} }} {{ true }} {{ {right} }} ifelse"
+                values[0]=f"{left} {{ true }} {{ {right} }} ifelse"
             values.pop(1)
         return values[0]
     raise ValueError("unsupported PostScript expression: "+ast.dump(node))
