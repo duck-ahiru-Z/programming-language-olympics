@@ -13,7 +13,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang libobjc-13-dev
       - run: |
           python3 src/championship_codegen.py --target objc
-          clang -x objective-c -O2 build/championship_generated.m -lobjc -o build/champ-objc
+          clang -x objective-c -O2 build/championship_generated.m -L"$(dirname "$(gcc -print-file-name=libobjc.so)")" -lobjc -o build/champ-objc
       - run: |
           python3 - <<'PY'
           import json, subprocess
