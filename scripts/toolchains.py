@@ -234,7 +234,9 @@ def status(args):
     manifest = args.manifest.resolve()
     for key, p in load_manifest(manifest)["packages"].items():
         target = contained(args.root.resolve(), key + "/" + p["version"])
-        good = target.exists() and verify_install(target, p)
+        archive = archive_path(manifest, p)
+        inspect_archive(archive, p)
+        good = target.exists() and verify_install(target, p, archive)
         print(key, p["version"], "verified" if good else "missing_or_changed")
         if good:
             for directory in sorted({str((target / relative(x)).parent) for x in p["executables"]}):
