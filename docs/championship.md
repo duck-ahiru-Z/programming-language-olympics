@@ -2,7 +2,7 @@
 
 ## 現在の規模
 
-51種目、57言語・84処理系を登録しています。Scheme、Clojure、Swift、DartはCIで全ケースを照合します。各エントリーのソース対応数と検証状態は次のコマンドで集計できます。
+51種目、60言語・89処理系を登録しています。Scheme、Clojure、Swift、DartはCIで全ケースを照合します。各エントリーのソース対応数と検証状態は次のコマンドで集計できます。
 
 ```bash
 python3 scripts/catalog.py
@@ -63,3 +63,5 @@ ABCL、Zig cc、Zig c++ も全登録サイズで個別照合済みです。
 BASIC / Yabasic、Objective-C / Clang、Scheme / MIT Scheme、Visual Basic .NET、Objective-C / GCCの全登録サイズをCIで照合します。
 
 PostScript / Ghostscript、Emacs Lisp、CoffeeScript、TypeScript、Chicken Scheme、JRuby を追加しました。生成元と全登録サイズの検証をCIに含めます。
+
+LiveScript 1.6、Fennel 1.5.3、GNU Modula-2 13、Deno 2.2.7、QuickJS NG 0.8.0 を検証対象に追加しました。Fennel は `fennel` と `lua5.4`、LiveScript は `lsc` と `node`、QuickJS は `qjs` を PATH に用意してください。V は 0.4.12、Deno は 2.2.7 を CI で使用します。ツールの導入は大学の利用規則を確認してから行ってください。
