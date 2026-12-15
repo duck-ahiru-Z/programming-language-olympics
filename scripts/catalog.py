@@ -8,7 +8,7 @@ def hashes(spec, entries):
     paths={ROOT/"src/championship.json",ROOT/"src/championship_manifest.json",
            ROOT/"src/championship_algorithms.json",ROOT/"src/oracle_vectors.json",
            ROOT/"src/championship_codegen.py",ROOT/"src/championship_impl.py",
-           ROOT/"scripts/check-championship.py",ROOT/"scripts/build-flang.py",ROOT/"src/champ-fsharp.fsproj",ROOT/"src/champ-csharp-dotnet.csproj"}
+           ROOT/"scripts/check-championship.py",ROOT/"scripts/build-flang.py",ROOT/"src/champ-fsharp.fsproj",ROOT/"src/champ-csharp-dotnet.csproj",ROOT/"scripts/build-objc.sh",ROOT/"scripts/run-mit-scheme.sh"}
     paths.update(ROOT/x["source"] for x in entries)
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(paths) if p.is_file()}
