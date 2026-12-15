@@ -1784,6 +1784,83 @@
           "--help"
         ]
       ]
+    },
+    "c-pcc": {
+      "build": [
+        "pcc",
+        "-O",
+        "-o",
+        "build/champ-pcc",
+        "src/championship.c"
+      ],
+      "run": [
+        "./build/champ-pcc"
+      ],
+      "versions": [
+        [
+          "pcc",
+          "-v",
+          "-E",
+          "/dev/null"
+        ]
+      ]
+    },
+    "c-chibicc": {
+      "build": [
+        "chibicc",
+        "-o",
+        "build/champ-chibicc",
+        "src/championship.c"
+      ],
+      "run": [
+        "./build/champ-chibicc"
+      ],
+      "versions": [
+        [
+          "chibicc",
+          "--help"
+        ]
+      ]
+    },
+    "go-gccgo": {
+      "build": [
+        "gccgo-13",
+        "-O2",
+        "-o",
+        "build/champ-gccgo",
+        "src/championship.go"
+      ],
+      "run": [
+        "./build/champ-gccgo"
+      ],
+      "versions": [
+        [
+          "gccgo-13",
+          "--version"
+        ]
+      ]
+    },
+    "go-tinygo": {
+      "build": [
+        "tinygo",
+        "build",
+        "-o",
+        "build/champ-tinygo",
+        "src/championship.go"
+      ],
+      "run": [
+        "./build/champ-tinygo"
+      ],
+      "versions": [
+        [
+          "tinygo",
+          "version"
+        ],
+        [
+          "go",
+          "version"
+        ]
+      ]
     }
   }
 }
