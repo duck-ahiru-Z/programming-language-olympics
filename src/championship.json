@@ -693,6 +693,65 @@
           "version"
         ]
       ]
+    },
+    "ocaml-native": {
+      "build": [
+        "ocamlopt",
+        "-O2",
+        "-o",
+        "build/champ-ocaml-native",
+        "build/championship_generated.ml"
+      ],
+      "run": [
+        "./build/champ-ocaml-native"
+      ],
+      "versions": [
+        [
+          "ocamlopt",
+          "-version"
+        ]
+      ]
+    },
+    "ocaml-bytecode": {
+      "build": [
+        "ocamlc",
+        "-o",
+        "build/champ-ocaml-bytecode",
+        "build/championship_generated.ml"
+      ],
+      "run": [
+        "ocamlrun",
+        "build/champ-ocaml-bytecode"
+      ],
+      "versions": [
+        [
+          "ocamlc",
+          "-version"
+        ],
+        [
+          "ocamlrun",
+          "-version"
+        ]
+      ]
+    },
+    "pascal-fpc": {
+      "build": [
+        "fpc",
+        "-O2",
+        "-FUbuild",
+        "-FEbuild",
+        "-ochamp-pascal",
+        "build/championship_generated.pas"
+      ],
+      "run": [
+        "./build/champ-pascal"
+      ],
+      "versions": [
+        [
+          "fpc",
+          "-iV"
+        ]
+      ]
     }
   }
 }
