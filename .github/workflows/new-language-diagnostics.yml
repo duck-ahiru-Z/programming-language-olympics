@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [vala, odin, chapel, wren, janet, gleam]
+        language: [odin, janet, gleam]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -63,6 +63,7 @@ jobs:
           extension="$LANGUAGE"
           if [ "$LANGUAGE" = chapel ]; then extension=chpl; fi
           python3 src/extra_codegen.py "$LANGUAGE" "build/championship.$extension"
+          if [ "$LANGUAGE" = odin ]; then head -60 "build/championship.$extension"; fi
           case "$LANGUAGE" in
             vala) valac -o build/champ-vala build/championship.vala ;;
             odin) "$ODIN" build build/championship.odin -file -out:build/champ-odin -o:speed ;;
