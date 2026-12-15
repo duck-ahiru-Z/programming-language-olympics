@@ -16,4 +16,28 @@ jobs:
           echo "NEKO"; neko build/test.n rolling_hash 1000
           echo "EVAL"; haxe -cp build --run Championship rolling_hash 1000
           echo "REFERENCE"; python3 src/championship_impl.py rolling_hash 1000
-          sed -n '/function e_rolling_hash/,/^    }/p' build/Championship.hx
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("build/Championship.hx")
+          s=p.read_text()
+          a=s.index("    static function e_rolling_hash")
+          b=s.index("\n    }",a)
+          t=s[a:b].replace("v_r_8 = (v_r_8+v_h_6)%65521;", "v_r_8 = (v_r_8+v_h_6)%65521; if (v_i_9 < 20) Sys.println('STEP '+v_i_9+' '+v_h_6+' '+v_r_8+' '+v_p_4);")
+          p.write_text(s[:a]+t+s[b:])
+          PY
+          haxe -cp build -main Championship -neko build/probe.n
+          neko build/probe.n rolling_hash 1000
+          python3 - <<'PY'
+          x=1; a=[]
+          for i in range(1000):
+              x=(x*251+17)%65521
+              a.append(x%257)
+          p=pow(31,7,65521); h=0
+          for x in a[:8]: h=(h*31+x)%65521
+          r=h
+          for i in range(8,1000):
+              h=((h-a[i-8]*p)%65521+65521)%65521
+              h=(h*31+a[i])%65521
+              r=(r+h)%65521
+              if i<20: print("PY",i,h,r,p)
+          PY
