@@ -17,6 +17,7 @@ jobs:
       - name: Prepare compiler
         env:
           VARIANT: ${{ matrix.variant }}
+          GOTOOLCHAIN: go1.23.6
         run: |
           set -eu
           mkdir -p build
