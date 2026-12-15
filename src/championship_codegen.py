@@ -398,6 +398,95 @@ def render_managed(target):
                       "    }", "    Console.WriteLine(result);", "}", "}", ""])
     return "\n".join(lines)
 
+
+def render_csharp():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["using System;", "class Championship {"]
+    for item in algorithms:
+        lines.append(f"    static int e_{item['id']}(int n) {{")
+        scopes, blocks, serial = [{}], [], 0
+        indent = 2
+
+        def expression_cs(value):
+            def replace(match):
+                name = match.group(0)
+                for scope in reversed(scopes):
+                    if name in scope:
+                        return scope[name]
+                return name
+            value = re.sub(r"\b[A-Za-z_]\w*\b", replace, value)
+            return simple_div_expression(value, lambda a, b: f"(({a}) / ({b}))")
+
+        def declare(name):
+            nonlocal serial
+            serial += 1
+            renamed = f"v_{name}_{serial}"
+            scopes[-1][name] = renamed
+            return renamed
+
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                if not blocks:
+                    raise ValueError("unmatched C# end")
+                blocks.pop()
+                scopes.pop()
+                indent -= 1
+                lines.append("    " * indent + "}")
+                continue
+            if line == "else":
+                if not blocks or blocks[-1] != "if":
+                    raise ValueError("unmatched C# else")
+                scopes.pop()
+                scopes.append({})
+                lines.append("    " * (indent - 1) + "} else {")
+                continue
+            pad = "    " * indent
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                size = expression_cs(size)
+                lines.append(pad + f"int[] {declare(name)} = new int[{size}];")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                start, stop = expression_cs(start), expression_cs(stop)
+                scopes.append({})
+                var = declare(name)
+                lines.append(pad + f"for (int {var} = {start}; {var} < {stop}; ++{var}) {{")
+                blocks.append("for")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + f"{keyword} ({expression_cs(condition)}) {{")
+                scopes.append({})
+                blocks.append(keyword)
+                indent += 1
+                continue
+            if line.startswith("let "):
+                name, value = line[4:].split("=", 1)
+                value = expression_cs(value.strip())
+                lines.append(pad + f"int {declare(name.strip())} = {value};")
+            else:
+                lines.append(pad + expression_cs(line) + ";")
+        if blocks:
+            raise ValueError("unclosed C# block: " + item["id"])
+        lines.extend(["    }", ""])
+    lines.extend(["    static void Main(string[] args) {", "        int n = int.Parse(args[1]);",
+                  "        int result;", "        switch (args[0]) {"])
+    lines.extend(f'            case "{x["id"]}": result = e_{x["id"]}(n); break;' for x in algorithms)
+    lines.extend(['            default: throw new ArgumentException("unknown event");',
+                  "        }", "        Console.WriteLine(result);", "    }", "}", ""])
+    return "\n".join(lines)
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp"), default="python")
@@ -406,7 +495,7 @@ def main():
     default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":lambda: render_managed("csharp")}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
