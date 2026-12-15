@@ -1247,6 +1247,56 @@
           "busybox"
         ]
       ]
+    },
+    "raku-moar": {
+      "build": [
+        "raku",
+        "-c",
+        "build/championship_generated.raku"
+      ],
+      "run": [
+        "raku",
+        "build/championship_generated.raku"
+      ],
+      "versions": [
+        [
+          "raku",
+          "--version"
+        ]
+      ]
+    },
+    "powershell-core": {
+      "run": [
+        "pwsh",
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        "build/championship_generated.ps1"
+      ],
+      "versions": [
+        [
+          "pwsh",
+          "-NoProfile",
+          "-Command",
+          "$PSVersionTable.PSVersion.ToString()"
+        ]
+      ]
+    },
+    "fortran-flang": {
+      "build": [
+        "python3",
+        "scripts/build-flang.py"
+      ],
+      "run": [
+        "./build/champ-flang"
+      ],
+      "versions": [
+        [
+          "flang-new-18",
+          "--version"
+        ]
+      ]
     }
   }
 }
