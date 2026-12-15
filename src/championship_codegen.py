@@ -4238,7 +4238,8 @@ def render_postscript():
             m=re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)",line)
             if m:
                 _,name,size=m.groups()
-                lines.append(pad+f"{expr(size)} array /v_{name} exch def");continue
+                lines.append(pad+f"{expr(size)} array /v_{name} exch def")
+                lines.append(pad+f"0 1 v_{name} length 1 sub {{ v_{name} exch 0 put }} for");continue
             m=re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)",line)
             if m:
                 name,start,stop=m.groups()
@@ -4272,8 +4273,8 @@ def render_emacs_lisp():
     source=render_lisp()
     body=source.split("(let* ((args #+sbcl",1)[0]
     body=body.replace("(defun ","(cl-defun ").replace("(loop ","(cl-loop ")
-    body=body.replace("(return-from ","(cl-return-from ").replace("(make-array ","(cl-make-array ")
-    return (';;; -*- lexical-binding: t; -*-\n(require \'cl-lib)\n'+body+
+    body=body.replace("(return-from ","(cl-return-from ").replace("(make-array ","(championship-make-array ")
+    return (';;; -*- lexical-binding: t; -*-\n(require \'cl-lib)\n(defun championship-make-array (size &rest options) (make-vector size (plist-get options :initial-element)))\n'+body+
             '(let* ((args (last command-line-args 2))\n'
             '       (name (intern (concat "e_" (car args))))\n'
             '       (n (string-to-number (cadr args))))\n'
