@@ -4242,7 +4242,7 @@ def render_postscript():
             m=re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)",line)
             if m:
                 name,start,stop=m.groups()
-                lines.append(pad+f"{expr(start)} {expr(stop)} 1 sub {{ /v_{name} exch def")
+                lines.append(pad+f"{expr(start)} 1 {expr(stop)} 1 sub {{ /v_{name} exch def")
                 blocks.append("for");indent+=1;continue
             m=re.fullmatch(r"(if|while)\s+(.+)",line)
             if m:
