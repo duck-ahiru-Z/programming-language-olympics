@@ -3896,11 +3896,11 @@ def render_sml():
                 indent -= 1
                 if kind == "for":
                     lines.append("  " * (indent + 1) + f"v_{extra} := !v_{extra} + 1;")
-                lines.append("  " * indent + ("); ()) end;" if kind == "for" else ") else ();" if kind == "if" else ");"))
+                lines.append("  " * indent + ("()) ; ()) end;" if kind == "for" else "()) else ();" if kind == "if" else "());"))
                 continue
             if line == "else":
                 blocks[-1] = ("ifelse", None)
-                lines.append("  " * (indent - 1) + ") else (")
+                lines.append("  " * (indent - 1) + "()) else (")
                 continue
             m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
             if m:
