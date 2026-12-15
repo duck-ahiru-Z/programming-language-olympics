@@ -1969,6 +1969,30 @@
           "-v"
         ]
       ]
+    },
+    "pike-80": {
+      "run": [
+        "pike8.0",
+        "build/championship_generated.pike"
+      ],
+      "versions": [
+        [
+          "pike8.0",
+          "--version"
+        ]
+      ]
+    },
+    "ring-127": {
+      "run": [
+        "ring",
+        "build/championship_generated.ring"
+      ],
+      "versions": [
+        [
+          "ring",
+          "-v"
+        ]
+      ]
     }
   }
 }
