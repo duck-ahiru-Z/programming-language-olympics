@@ -1,0 +1,36 @@
+name: Fennel diagnostics
+on:
+  push:
+    branches: [debug/fennel]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build Fennel
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.4
+          git clone --depth 1 --branch 1.5.3 https://github.com/bakpakin/Fennel.git "$RUNNER_TEMP/fennel-src"
+          make -C "$RUNNER_TEMP/fennel-src"
+      - name: Compile
+        run: |
+          python3 src/championship_codegen.py --target fennel
+          lua5.4 "$RUNNER_TEMP/fennel-src/fennel" --compile build/championship_generated.fnl > build/championship-fennel.lua
+      - name: Check all cases
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          spec=json.load(open("src/championship.json"))
+          for event,sizes in spec["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  p=subprocess.run(["lua5.4","build/championship-fennel.lua",*args],capture_output=True,timeout=120)
+                  if p.returncode or p.stdout != expected:
+                      raise SystemExit(f"{args}: stdout={p.stdout[-1000:]!r}, stderr={p.stderr[-2000:]!r}, expected={expected!r}")
+          print("PASS Fennel",flush=True)
+          PY
