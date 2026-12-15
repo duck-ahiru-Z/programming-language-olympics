@@ -11,7 +11,7 @@ runner.SPEC = json.loads((runner.ROOT / "src/championship.json").read_text())
 runner.expected = lambda event, n: EVENTS[event](n)
 
 if __name__ == "__main__":
-    for target in ("rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp"):
+    for target in ("rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir"):
         subprocess.run([sys.executable, str(runner.ROOT / "src/championship_codegen.py"),
                         "--target", target], check=True, cwd=runner.ROOT)
     if "--rounds" not in sys.argv:
