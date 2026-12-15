@@ -1044,6 +1044,60 @@
           "--version"
         ]
       ]
+    },
+    "erlang-otp": {
+      "build": [
+        "erlc",
+        "-o",
+        "build",
+        "build/championship.erl"
+      ],
+      "run": [
+        "erl",
+        "+S",
+        "1:1",
+        "+A",
+        "1",
+        "-noshell",
+        "-pa",
+        "build",
+        "-s",
+        "championship",
+        "main",
+        "-extra"
+      ],
+      "versions": [
+        [
+          "erl",
+          "-version"
+        ]
+      ]
+    },
+    "elixir-beam": {
+      "build": [
+        "elixirc",
+        "-o",
+        "build",
+        "build/championship_generated.ex"
+      ],
+      "run": [
+        "elixir",
+        "--erl",
+        "+S 1:1 +A 1",
+        "-pa",
+        "build",
+        "-e",
+        "Championship.main(System.argv())",
+        "--"
+      ],
+      "versions": [
+        [
+          "elixir",
+          "--erl",
+          "+S 1:1 +A 1",
+          "--version"
+        ]
+      ]
     }
   }
 }

@@ -2233,15 +2233,212 @@ def render_fsharp():
     return "\n".join(lines)
 
 
+
+def beam_expression(node, scopes, elixir):
+    def value(n):
+        return beam_expression(n, scopes, elixir)
+    def lookup(name):
+        for scope in reversed(scopes):
+            if name in scope:
+                return scope[name]
+        raise ValueError("unknown BEAM variable " + name)
+    def get(name):
+        return f"Process.get(:{name})" if elixir else f"get({name})"
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        if node.id == "n":
+            return "n" if elixir else "N"
+        name, kind = lookup(node.id)
+        if kind != "scalar":
+            raise ValueError("array used as scalar")
+        return get(name)
+    if isinstance(node, ast.Subscript):
+        name, kind = lookup(node.value.id)
+        if kind != "array":
+            raise ValueError("scalar used as array")
+        idx = f"({value(node.slice)} + 1)"
+        return f":atomics.get({get(name)}, {idx})" if elixir else f"atomics:get({get(name)}, {idx})"
+    if isinstance(node, ast.BinOp):
+        a, b = value(node.left), value(node.right)
+        if isinstance(node.op, ast.Mod):
+            return f"Integer.mod({a}, {b})" if elixir else f"modp({a}, {b})"
+        op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return (f"div({value(node.args[0])}, {value(node.args[1])})" if elixir else
+                f"({value(node.args[0])} div {value(node.args[1])})")
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        ops = ({ast.Eq:"==", ast.NotEq:"!=", ast.Lt:"<", ast.LtE:"<=", ast.Gt:">", ast.GtE:">="}
+               if elixir else
+               {ast.Eq:"=:=", ast.NotEq:"=/=", ast.Lt:"<", ast.LtE:"=<", ast.Gt:">", ast.GtE:">="})
+        op = ops.get(type(node.ops[0]))
+        if op:
+            return f"({value(node.left)} {op} {value(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        op = ((" and " if isinstance(node.op, ast.And) else " or ") if elixir else
+              (" andalso " if isinstance(node.op, ast.And) else " orelse "))
+        return "(" + op.join(value(v) for v in node.values) + ")"
+    raise ValueError("unsupported BEAM expression: " + ast.dump(node))
+
+def render_beam(target):
+    elixir = target == "elixir"
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    def pad(s):
+        return "\n".join("  " + line for line in s.splitlines())
+    if elixir:
+        lines = ["defmodule Championship do",
+                 "  defp loop(test, body) do",
+                 "    if test.() do", "      body.()", "      loop(test, body)", "    end", "  end"]
+    else:
+        lines = ["-module(championship).", "-export([main/0]).",
+                 "modp(A, B) -> ((A rem B) + B) rem B.",
+                 "loop(Test, Body) -> case Test() of true -> Body(), loop(Test, Body); false -> ok end."]
+    for item in algorithms:
+        serial = 0
+        scopes = [{}]
+        source = [x.strip() for x in item["body"].splitlines() if x.strip()]
+        pos = 0
+        def expr(s):
+            return beam_expression(parse_dsl_expression(s), scopes, elixir)
+        def declare(name, kind):
+            nonlocal serial
+            serial += 1
+            key = f"v_{name}_{serial}"
+            scopes[-1][name] = (key, kind)
+            return key
+        def lookup(name):
+            for scope in reversed(scopes):
+                if name in scope:
+                    return scope[name]
+            raise ValueError("unknown BEAM assignment " + name)
+        def get(key):
+            return f"Process.get(:{key})" if elixir else f"get({key})"
+        def put(key, val):
+            return f"Process.put(:{key}, {val})" if elixir else f"put({key}, {val})"
+        def sequence(items):
+            return ("\n" if elixir else ",\n").join(items + [" :ok" if elixir else "ok"])
+        def parse_block():
+            nonlocal pos
+            statements = []
+            while pos < len(source):
+                line = source[pos]
+                if line in ("end", "else"):
+                    break
+                pos += 1
+                m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+                if m:
+                    _, name, size = m.groups()
+                    size = expr(size)
+                    key = declare(name, "array")
+                    arr = (f":atomics.new(max(1, {size}), signed: true)" if elixir else
+                           f"atomics:new(max(1, {size}), [{{signed, true}}])")
+                    statements.append(put(key, arr))
+                    continue
+                m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+                if m:
+                    name, start, stop = m.groups()
+                    start = expr(start)
+                    scopes.append({})
+                    key = declare(name, "scalar")
+                    statements.append(put(key, start))
+                    test = f"({get(key)} < {expr(stop)})"
+                    body = parse_block()
+                    if pos >= len(source) or source[pos] != "end":
+                        raise ValueError("unclosed BEAM for")
+                    pos += 1
+                    body.append(put(key, f"({get(key)} + 1)"))
+                    scopes.pop()
+                    if elixir:
+                        statements.append(f"loop(fn -> {test} end, fn ->\n{pad(sequence(body))}\nend)")
+                    else:
+                        statements.append(f"loop(fun() -> {test} end, fun() ->\n{pad(sequence(body))}\nend)")
+                    continue
+                m = re.fullmatch(r"(if|while)\s+(.+)", line)
+                if m:
+                    kind, condition = m.groups()
+                    condition = expr(condition)
+                    scopes.append({})
+                    body = parse_block()
+                    scopes.pop()
+                    if kind == "if":
+                        other = []
+                        if pos < len(source) and source[pos] == "else":
+                            pos += 1
+                            scopes.append({})
+                            other = parse_block()
+                            scopes.pop()
+                        if elixir:
+                            statements.append(f"if {condition} do\n{pad(sequence(body))}\nelse\n{pad(sequence(other))}\nend")
+                        else:
+                            statements.append(f"case {condition} of\ntrue ->\n{pad(sequence(body))};\nfalse ->\n{pad(sequence(other))}\nend")
+                    elif elixir:
+                        statements.append(f"loop(fn -> {condition} end, fn ->\n{pad(sequence(body))}\nend)")
+                    else:
+                        statements.append(f"loop(fun() -> {condition} end, fun() ->\n{pad(sequence(body))}\nend)")
+                    if pos >= len(source) or source[pos] != "end":
+                        raise ValueError("unclosed BEAM block")
+                    pos += 1
+                    continue
+                if line.startswith("return "):
+                    val = expr(line[7:])
+                    statements.append(f"throw({{:result, {val}}})" if elixir else f"throw({{result, {val}}})")
+                elif line.startswith("let "):
+                    name, val = line[4:].split("=", 1)
+                    val = expr(val.strip())
+                    statements.append(put(declare(name.strip(), "scalar"), val))
+                else:
+                    left, right = line.split("=", 1)
+                    left, right = left.strip(), right.strip()
+                    val = expr(right)
+                    sub = re.fullmatch(r"(\w+)\[(.+)\]", left)
+                    if sub:
+                        key, kind = lookup(sub.group(1))
+                        if kind != "array":
+                            raise ValueError("expected BEAM array")
+                        idx = f"({expr(sub.group(2))} + 1)"
+                        statements.append(f":atomics.put({get(key)}, {idx}, {val})" if elixir else
+                                          f"atomics:put({get(key)}, {idx}, {val})")
+                    else:
+                        key, kind = lookup(left)
+                        statements.append(put(key, val))
+            return statements
+        body = parse_block()
+        if pos != len(source):
+            raise ValueError("unexpected BEAM end")
+        if elixir:
+            lines.extend([f"  defp e_{item['id']}(n) do", "    try do",
+                          pad(pad(pad(sequence(body)))), "    catch", "      {:result, result} -> result",
+                          "    end", "  end"])
+        else:
+            lines.extend([f"e_{item['id']}(N) ->", "  try", pad(pad(sequence(body))),
+                          "  catch throw:{result, Result} -> Result end."])
+    if elixir:
+        lines.extend(["  def main([event, size]) do", "    n = String.to_integer(size)",
+                      "    result = case event do"])
+        lines.extend(f'      "{x["id"]}" -> e_{x["id"]}(n)' for x in algorithms)
+        lines.extend(['      _ -> raise "unknown event"', "    end", "    IO.puts(result)", "  end", "end", ""])
+    else:
+        lines.extend(["main() ->", "  [Event, Size] = init:get_plain_arguments(),",
+                      "  N = list_to_integer(Size),", "  Result = case Event of"])
+        lines.extend(f'    "{x["id"]}" -> e_{x["id"]}(N);' for x in algorithms)
+        lines.extend(['    _ -> error(unknown_event)', "  end,", '  io:format("~B~n", [Result]), halt().', ""])
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir")}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
