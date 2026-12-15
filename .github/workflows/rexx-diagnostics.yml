@@ -1,0 +1,27 @@
+name: REXX diagnostics
+on:
+  push:
+    branches: [debug/rexx]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y regina-rexx
+      - run: |
+          python3 src/championship_codegen.py --target rexx
+          regina build/championship_generated.rexx startup 0
+      - run: |
+          python3 - <<'PY'
+          import json, subprocess
+          for event,sizes in json.load(open("src/championship.json"))["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  actual=subprocess.check_output(["regina","build/championship_generated.rexx",*args],timeout=120)
+                  if actual != expected: raise SystemExit(f"{args}: {actual!r} != {expected!r}")
+          print("PASS Regina REXX")
+          PY
