@@ -752,6 +752,48 @@
           "-iV"
         ]
       ]
+    },
+    "c-tcc": {
+      "build": [
+        "tcc",
+        "src/championship.c",
+        "-o",
+        "build/champ-c-tcc"
+      ],
+      "run": [
+        "./build/champ-c-tcc"
+      ],
+      "versions": [
+        [
+          "tcc",
+          "-v"
+        ]
+      ]
+    },
+    "lua-jit": {
+      "run": [
+        "luajit",
+        "build/championship_generated.lua"
+      ],
+      "versions": [
+        [
+          "luajit",
+          "-v"
+        ]
+      ]
+    },
+    "tcl": {
+      "run": [
+        "tclsh",
+        "build/championship_generated.tcl"
+      ],
+      "versions": [
+        [
+          "tclsh",
+          "build/championship_generated.tcl",
+          "--version"
+        ]
+      ]
     }
   }
 }
