@@ -1,0 +1,41 @@
+name: JavaScript runtime diagnostics
+on:
+  push:
+    branches: [debug/js-runtimes]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build QuickJS NG and install Deno
+        run: |
+          git clone --depth 1 --branch v0.8.0 https://github.com/quickjs-ng/quickjs.git "$RUNNER_TEMP/quickjs"
+          cmake -S "$RUNNER_TEMP/quickjs" -B "$RUNNER_TEMP/qjs-build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/qjs-build" --target qjs -j 2
+          curl --fail --location --retry 3 https://github.com/denoland/deno/releases/download/v2.2.7/deno-x86_64-unknown-linux-gnu.zip -o "$RUNNER_TEMP/deno.zip"
+          unzip -q "$RUNNER_TEMP/deno.zip" -d "$RUNNER_TEMP"
+      - name: Check both runtimes
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, os
+          from pathlib import Path
+          source=Path("src/championship.js").read_text()
+          Path("build").mkdir(exist_ok=True)
+          Path("build/champ-deno.js").write_text('import process from "node:process";\n'+source)
+          Path("build/champ-qjs.js").write_text('const process = {argv: ["qjs", ...scriptArgs]};\n'+source)
+          tmp=os.environ["RUNNER_TEMP"]
+          cmds=[[tmp+"/deno","run","--no-prompt","build/champ-deno.js"],[tmp+"/qjs-build/qjs","build/champ-qjs.js"]]
+          spec=json.load(open("src/championship.json"))
+          for cmd in cmds:
+              for event,sizes in spec["events"].items():
+                  for n in sizes:
+                      args=[event,str(n)]
+                      expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                      p=subprocess.run([*cmd,*args],capture_output=True,timeout=120)
+                      if p.returncode or p.stdout != expected:
+                          raise SystemExit(f"{cmd} {args}: stdout={p.stdout[-1000:]!r}, stderr={p.stderr[-2000:]!r}, expected={expected!r}")
+              print("PASS",cmd,flush=True)
+          PY
