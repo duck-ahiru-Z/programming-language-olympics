@@ -1859,6 +1859,23 @@
           "version"
         ]
       ]
+    },
+    "vala-valac": {
+      "build": [
+        "valac",
+        "-o",
+        "build/champ-vala",
+        "build/championship_generated.vala"
+      ],
+      "run": [
+        "./build/champ-vala"
+      ],
+      "versions": [
+        [
+          "valac",
+          "--version"
+        ]
+      ]
     }
   }
 }
