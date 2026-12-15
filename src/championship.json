@@ -1528,6 +1528,27 @@
           "--version"
         ]
       ]
+    },
+    "vb-dotnet": {
+      "build": [
+        "dotnet",
+        "build",
+        "src/champ-vb.vbproj",
+        "-c",
+        "Release",
+        "-o",
+        "build/champ-vb"
+      ],
+      "run": [
+        "dotnet",
+        "build/champ-vb/champ-vb.dll"
+      ],
+      "versions": [
+        [
+          "dotnet",
+          "--version"
+        ]
+      ]
     }
   }
 }
