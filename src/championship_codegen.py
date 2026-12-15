@@ -3094,15 +3094,153 @@ def render_extra(target):
     return "\n".join(lines)
 
 
+
+def algol_expression(node, scopes):
+    def val(n):
+        return algol_expression(n, scopes)
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        if node.id == "n":
+            return "n"
+        for scope in reversed(scopes):
+            if node.id in scope:
+                return scope[node.id]
+        raise ValueError("unknown Algol variable " + node.id)
+    if isinstance(node, ast.Subscript):
+        return f"{val(node.value)}[{val(node.slice)}]"
+    if isinstance(node, ast.BinOp):
+        op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*", ast.Mod:"MOD"}.get(type(node.op))
+        if op:
+            return f"((({val(node.left)} MOD {val(node.right)}) + {val(node.right)}) MOD {val(node.right)})" if isinstance(node.op, ast.Mod) else f"({val(node.left)} {op} {val(node.right)})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return f"({val(node.args[0])} OVER {val(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq:"=", ast.NotEq:"/=", ast.Lt:"<", ast.LtE:"<=",
+              ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+        if op:
+            return f"({val(node.left)} {op} {val(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        parts = [val(v) for v in node.values]
+        result = parts[-1]
+        for part in reversed(parts[:-1]):
+            result = (f"(IF {part} THEN {result} ELSE FALSE FI)" if isinstance(node.op, ast.And)
+                      else f"(IF {part} THEN TRUE ELSE {result} FI)")
+        return result
+    raise ValueError("unsupported Algol expression: " + ast.dump(node))
+
+def render_algol():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    def pad(s):
+        return "\n".join("  " + line for line in s.splitlines())
+    lines = []
+    for index, item in enumerate(algorithms):
+        scopes, serial, pos = [{}], 0, 0
+        source = [x.strip() for x in item["body"].splitlines() if x.strip()]
+        def expr(s):
+            return algol_expression(parse_dsl_expression(s), scopes)
+        def declare(name):
+            nonlocal serial
+            serial += 1
+            key = f"v{serial}"
+            scopes[-1][name] = key
+            return key
+        def block():
+            nonlocal pos
+            out = []
+            while pos < len(source):
+                line = source[pos]
+                if line in ("end", "else"):
+                    break
+                pos += 1
+                m = re.fullmatch(r"(array|byte|let)\s+(\w+)\s+(.+)", line)
+                if m:
+                    kind, name, rest = m.groups()
+                    value = expr(rest[1:].strip() if kind == "let" else rest)
+                    scopes.append({})
+                    key = declare(name)
+                    if kind == "let":
+                        decl = f"INT {key} := {value};"
+                        init = ""
+                    else:
+                        decl = f"REF [] INT {key} = HEAP [0 : {value} - 1] INT;"
+                        init = f"FOR z{serial} FROM 0 TO {value} - 1 DO {key}[z{serial}] := 0 OD;\n"
+                    rest_block = block()
+                    scopes.pop()
+                    out.append(f"BEGIN\n{pad(decl)}\n{pad(init + ';'.join(rest_block) + ';')}\nEND")
+                    break
+                m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+                if m:
+                    name, start, stop = m.groups()
+                    start, stop = expr(start), expr(stop)
+                    scopes.append({})
+                    key = declare(name)
+                    body = block()
+                    scopes.pop()
+                    if pos >= len(source) or source[pos] != "end":
+                        raise ValueError("unclosed Algol for")
+                    pos += 1
+                    out.append(f"FOR {key} FROM {start} TO {stop} - 1 DO\n{pad(';'.join(body) + ';')}\nOD")
+                    continue
+                m = re.fullmatch(r"(if|while)\s+(.+)", line)
+                if m:
+                    kind, cond = m.groups()
+                    cond = expr(cond)
+                    scopes.append({})
+                    body = block()
+                    scopes.pop()
+                    if kind == "if":
+                        text = f"IF {cond} THEN\n{pad(';'.join(body) + ';')}"
+                        if pos < len(source) and source[pos] == "else":
+                            pos += 1
+                            scopes.append({})
+                            other = block()
+                            scopes.pop()
+                            text += f"\nELSE\n{pad(';'.join(other) + ';')}"
+                        text += "\nFI"
+                    else:
+                        text = f"WHILE {cond} DO\n{pad(';'.join(body) + ';')}\nOD"
+                    if pos >= len(source) or source[pos] != "end":
+                        raise ValueError("unclosed Algol block")
+                    pos += 1
+                    out.append(text)
+                    continue
+                if line.startswith("return "):
+                    out.append(f"answer := {expr(line[7:])}; GO TO done")
+                else:
+                    left, right = line.split("=", 1)
+                    out.append(f"{expr(left.strip())} := {expr(right.strip())}")
+            return out
+        body = block()
+        if pos != len(source):
+            raise ValueError("unexpected Algol end")
+        lines.append(f"PROC e{index} = (INT n) INT: (\n  INT answer := 0;\n" +
+                     pad(";\n".join(body) + ";") + "\n  done: answer\n);")
+    lines.extend(["PROC printnat = (INT v) VOID: (",
+                  '  IF v >= 10 THEN printnat(v OVER 10) FI;',
+                  '  print(REPR (ABS "0" + v MOD 10))', ");",
+                  "STRING ns = argv(5);", "INT n := 0;",
+                  'FOR i FROM LWB ns TO UPB ns DO n := n * 10 + ABS ns[i] - ABS "0" OD;',
+                  "INT result := 0;"])
+    for i, item in enumerate(algorithms):
+        lines.append(f'{"IF" if i == 0 else "ELIF"} argv(4) = "{item["id"]}" THEN result := e{i}(n)')
+    lines.extend(["ELSE stop FI;", 'IF result < 0 THEN print("-"); result := -result FI;',
+                  "printnat(result); print(newline)", ""])
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell", "algol"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1","algol":"championship_generated.a68"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell")}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell"),"algol":render_algol}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
