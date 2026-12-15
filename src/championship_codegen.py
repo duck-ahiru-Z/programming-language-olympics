@@ -4362,15 +4362,307 @@ def render_chicken():
 
 
 
+
+def bash_value(node):
+    if isinstance(node,ast.Constant) and isinstance(node.value,int):return str(node.value)
+    if isinstance(node,ast.Name):return "n" if node.id=="n" else "v_"+node.id
+    if isinstance(node,ast.Subscript):return f"v_{node.value.id}[{bash_value(node.slice)}]"
+    if isinstance(node,ast.BinOp):
+        op={ast.Add:"+",ast.Sub:"-",ast.Mult:"*",ast.Mod:"%"}.get(type(node.op))
+        if op:return f"({bash_value(node.left)} {op} {bash_value(node.right)})"
+    if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id=="div":
+        return f"({bash_value(node.args[0])} / {bash_value(node.args[1])})"
+    if isinstance(node,ast.Compare) and len(node.ops)==1:
+        op={ast.Eq:"==",ast.NotEq:"!=",ast.Lt:"<",ast.LtE:"<=",ast.Gt:">",ast.GtE:">="}.get(type(node.ops[0]))
+        if op:return f"({bash_value(node.left)} {op} {bash_value(node.comparators[0])})"
+    if isinstance(node,ast.BoolOp):
+        op=" && " if isinstance(node.op,ast.And) else " || "
+        return "("+op.join(bash_value(x) for x in node.values)+")"
+    raise ValueError("unsupported Bash expression: "+ast.dump(node))
+
+
+def render_bash():
+    algorithms=json.loads(DSL_PATH.read_text())
+    spec=json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms}!=set(spec["events"]):
+        raise ValueError("Bash event identifiers differ")
+    expr=lambda s:bash_value(parse_dsl_expression(s))
+    lines=["#!/usr/bin/env bash","set -f",""]
+    for item in algorithms:
+        body=[l.strip() for l in item["body"].splitlines() if l.strip()]
+        arrays,variables=set(),set()
+        for line in body:
+            m=re.match(r"(array|byte|let|for)\s+(\w+)",line)
+            if m:(arrays if m.group(1) in ("array","byte") else variables).add(m.group(2))
+        if arrays&variables or "n" in arrays|variables:raise ValueError("Bash name collision")
+        lines.append(f"e_{item['id']}() {{")
+        lines.append('  local n="$1" __index')
+        for name in sorted(variables):lines.append(f"  local v_{name}=0")
+        for name in sorted(arrays):lines.append(f"  local -a v_{name}=()")
+        depth,blocks=1,[]
+        for line in body:
+            pad="  "*depth
+            if line=="end":
+                kind=blocks.pop();depth-=1
+                lines.append("  "*depth+("fi" if kind=="if" else "done"));continue
+            if line=="else":
+                lines.append("  "*(depth-1)+"else");continue
+            m=re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)",line)
+            if m:
+                _,name,size=m.groups()
+                lines.append(pad+f"v_{name}=()")
+                lines.append(pad+f"for ((__index=0; __index<{expr(size)}; ++__index)); do v_{name}[__index]=0; done")
+                continue
+            m=re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)",line)
+            if m:
+                name,start,stop=m.groups()
+                lines.append(pad+f"for ((v_{name}={expr(start)}; v_{name}<{expr(stop)}; ++v_{name})); do")
+                blocks.append("for");depth+=1;continue
+            m=re.fullmatch(r"(if|while)\s+(.+)",line)
+            if m:
+                kind,test=m.groups()
+                lines.append(pad+f"{kind} (( {expr(test)} )); "+("then" if kind=="if" else "do"))
+                blocks.append(kind);depth+=1;continue
+            if line.startswith("return "):
+                lines.append(pad+f"result=$(({expr(line[7:])}))")
+                lines.append(pad+"return 0");continue
+            if line.startswith("let "):line=line[4:]
+            a,b=line.split("=",1)
+            lines.append(pad+f"(( {expr(a.strip())} = {expr(b.strip())} ))")
+        if blocks:raise ValueError("unclosed Bash block")
+        lines.extend(["}",""])
+    lines.extend(['[[ $# == 2 && $2 =~ ^[0-9]+$ ]] || exit 2','n=$((10#$2))','result=0','case "$1" in'])
+    lines.extend(f"  {x['id']}) e_{x['id']} \"$n\" ;;" for x in algorithms)
+    lines.extend(["  *) exit 2 ;;","esac","printf '%s\\n' \"$result\"",""])
+    return "\n".join(lines)
+
+
+
+def modula_name(name):
+    return "V"+name.replace("_","X")
+
+
+def modula_value(node):
+    if isinstance(node,ast.Constant) and isinstance(node.value,int):return str(node.value)
+    if isinstance(node,ast.Name):return "n" if node.id=="n" else modula_name(node.id)
+    if isinstance(node,ast.Subscript):return f"{modula_name(node.value.id)}^[{modula_value(node.slice)}]"
+    if isinstance(node,ast.BinOp):
+        op={ast.Add:"+",ast.Sub:"-",ast.Mult:"*",ast.Mod:" MOD "}.get(type(node.op))
+        if op:return f"({modula_value(node.left)}{op}{modula_value(node.right)})"
+    if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id=="div":
+        return f"({modula_value(node.args[0])} DIV {modula_value(node.args[1])})"
+    if isinstance(node,ast.Compare) and len(node.ops)==1:
+        op={ast.Eq:"=",ast.NotEq:"#",ast.Lt:"<",ast.LtE:"<=",ast.Gt:">",ast.GtE:">="}.get(type(node.ops[0]))
+        if op:return f"({modula_value(node.left)} {op} {modula_value(node.comparators[0])})"
+    raise ValueError("unsupported Modula-2 expression: "+ast.dump(node))
+
+
+def render_modula():
+    algorithms=json.loads(DSL_PATH.read_text())
+    spec=json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms}!=set(spec["events"]):
+        raise ValueError("Modula-2 event identifiers differ")
+    expr=lambda s:modula_value(parse_dsl_expression(s))
+    lines=["MODULE Championship;",
+           "FROM SYSTEM IMPORT ADDRESS;",
+           "FROM Storage IMPORT ALLOCATE;",
+           "FROM Args IMPORT GetArg;",
+           "FROM InOut IMPORT WriteInt, WriteLn;",
+           "TYPE Vec = POINTER TO ARRAY [0..1000001] OF INTEGER;",
+           "PROCEDURE Equal(a, b: ARRAY OF CHAR): BOOLEAN;",
+           "VAR i: CARDINAL;",
+           "BEGIN",
+           "  i := 0;",
+           "  WHILE i <= HIGH(a) DO",
+           "    IF i > HIGH(b) THEN RETURN a[i] = 0C END;",
+           "    IF a[i] # b[i] THEN RETURN FALSE END;",
+           "    IF a[i] = 0C THEN RETURN TRUE END;",
+           "    INC(i)",
+           "  END;",
+           "  RETURN i > HIGH(b)",
+           "END Equal;",""]
+    names=["E"+x["id"].replace("_","X") for x in algorithms]
+    if len(set(names))!=len(names):raise ValueError("Modula-2 procedure collision")
+    for item,proc in zip(algorithms,names):
+        body=[l.strip() for l in item["body"].splitlines() if l.strip()]
+        arrays,variables=set(),set()
+        for line in body:
+            m=re.match(r"(array|byte|let|for)\s+(\w+)",line)
+            if m:(arrays if m.group(1) in ("array","byte") else variables).add(m.group(2))
+        if arrays&variables or "n" in arrays|variables:raise ValueError("Modula-2 name collision")
+        out=[]
+        temps=[]
+        def condition(node,depth):
+            key=f"C{len(temps)}"
+            temps.append(key)
+            pad="  "*depth
+            if isinstance(node,ast.BoolOp):
+                both=isinstance(node.op,ast.And)
+                out.append(pad+f"{key} := {'TRUE' if both else 'FALSE'};")
+                for child in node.values:
+                    out.append(pad+f"IF {' ' if both else 'NOT '}{key} THEN")
+                    sub=condition(child,depth+1)
+                    out.append("  "*(depth+1)+f"{key} := {sub}")
+                    out.append(pad+"END;")
+            else:out.append(pad+f"{key} := {modula_value(node)};")
+            return key
+        depth,blocks=1,[]
+        for line in body:
+            pad="  "*depth
+            if line=="end":
+                kind,extra=blocks.pop()
+                if kind=="for":
+                    out.append(pad+f"INC({modula_name(extra)});")
+                if kind=="while":
+                    test,key=extra
+                    sub=condition(parse_dsl_expression(test),depth)
+                    out.append(pad+f"{key} := {sub};")
+                depth-=1
+                out.append("  "*depth+"END;");continue
+            if line=="else":
+                out.append("  "*(depth-1)+"ELSE");continue
+            m=re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)",line)
+            if m:
+                _,name,size=m.groups()
+                out.append(pad+f"ALLOCATE(addr, VAL(CARDINAL, {expr(size)}) * TSIZE(INTEGER));")
+                out.append(pad+"IF addr = NIL THEN HALT END;")
+                out.append(pad+f"{modula_name(name)} := CAST(Vec, addr);")
+                out.append(pad+f"idx := 0; WHILE idx < {expr(size)} DO {modula_name(name)}^[idx] := 0; INC(idx) END;")
+                continue
+            m=re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)",line)
+            if m:
+                name,start,stop=m.groups()
+                out.append(pad+f"{modula_name(name)} := {expr(start)};")
+                out.append(pad+f"WHILE {modula_name(name)} < {expr(stop)} DO")
+                blocks.append(("for",name));depth+=1;continue
+            m=re.fullmatch(r"(if|while)\s+(.+)",line)
+            if m:
+                kind,test=m.groups()
+                key=condition(parse_dsl_expression(test),depth)
+                if kind=="if":out.append(pad+f"IF {key} THEN")
+                else:out.append(pad+f"WHILE {key} DO")
+                blocks.append((kind,(test,key)));depth+=1;continue
+            if line.startswith("return "):
+                out.append(pad+"RETURN "+expr(line[7:])+";");continue
+            if line.startswith("let "):line=line[4:]
+            left,right=line.split("=",1)
+            out.append(pad+expr(left.strip())+" := "+expr(right.strip())+";")
+        # Insert loop increments before their matching END by tracking generated
+        # source indentation, independently of condition temporaries.
+        if blocks:raise ValueError("unclosed Modula-2 block")
+        # The FOR implementation uses a WHILE with an explicit increment.
+        # Rewrite its matching END while retaining nested IF/WHILE blocks.
+        rewritten=[]
+        for line in out:
+            rewritten.append(line)
+        lines.append(f"PROCEDURE {proc}(n: INTEGER): INTEGER;")
+        lines.append("VAR idx: INTEGER; addr: ADDRESS;")
+        if variables:lines.append("    "+", ".join(modula_name(v) for v in sorted(variables))+": INTEGER;")
+        if arrays:lines.append("    "+", ".join(modula_name(v) for v in sorted(arrays))+": Vec;")
+        if temps:lines.append("    "+", ".join(temps)+": BOOLEAN;")
+        lines.append("BEGIN")
+        lines.extend(rewritten)
+        lines.extend([f"END {proc};",""])
+    lines.extend(["VAR event, number: ARRAY [0..127] OF CHAR;",
+                  "    i: CARDINAL; n, result: INTEGER; found: BOOLEAN;",
+                  "BEGIN",
+                  "  FOR i := 0 TO HIGH(event) DO event[i] := 0C; number[i] := 0C END;",
+                  "  IF NOT GetArg(event, 1) THEN HALT END;",
+                  "  IF NOT GetArg(number, 2) THEN HALT END;",
+                  "  n := 0; i := 0;",
+                  "  WHILE (i <= HIGH(number)) AND (number[i] # 0C) DO",
+                  '    n := n * 10 + VAL(INTEGER, ORD(number[i])) - VAL(INTEGER, ORD("0")); INC(i)',
+                  "  END;",
+                  "  found := FALSE; result := 0;"])
+    for item,proc in zip(algorithms,names):
+        lines.append(f'  IF Equal(event, "{item["id"]}") THEN result := {proc}(n); found := TRUE END;')
+    lines.extend(["  IF NOT found THEN HALT END;","  WriteInt(result, 0); WriteLn","END Championship.",""])
+    return "\n".join(lines)
+
+
+
+def v_value(node):
+    if isinstance(node,ast.Constant) and isinstance(node.value,int):return str(node.value)
+    if isinstance(node,ast.Name):return "n" if node.id=="n" else "v_"+node.id
+    if isinstance(node,ast.Subscript):return f"v_{node.value.id}[{v_value(node.slice)}]"
+    if isinstance(node,ast.BinOp):
+        op={ast.Add:"+",ast.Sub:"-",ast.Mult:"*",ast.Mod:"%"}.get(type(node.op))
+        if op:return f"({v_value(node.left)} {op} {v_value(node.right)})"
+    if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id=="div":
+        return f"({v_value(node.args[0])} / {v_value(node.args[1])})"
+    if isinstance(node,ast.Compare) and len(node.ops)==1:
+        op={ast.Eq:"==",ast.NotEq:"!=",ast.Lt:"<",ast.LtE:"<=",ast.Gt:">",ast.GtE:">="}.get(type(node.ops[0]))
+        if op:return f"({v_value(node.left)} {op} {v_value(node.comparators[0])})"
+    if isinstance(node,ast.BoolOp):
+        op=" && " if isinstance(node.op,ast.And) else " || "
+        return "("+op.join(v_value(x) for x in node.values)+")"
+    raise ValueError("unsupported V expression: "+ast.dump(node))
+
+
+def render_v():
+    algorithms=json.loads(DSL_PATH.read_text())
+    spec=json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms}!=set(spec["events"]):raise ValueError("V event identifiers differ")
+    expr=lambda s:v_value(parse_dsl_expression(s))
+    lines=["module main","","import os",""]
+    for item in algorithms:
+        body=[l.strip() for l in item["body"].splitlines() if l.strip()]
+        arrays,variables=set(),set()
+        for line in body:
+            m=re.match(r"(array|byte|let|for)\s+(\w+)",line)
+            if m:(arrays if m.group(1) in ("array","byte") else variables).add(m.group(2))
+        if arrays&variables or "n" in arrays|variables:raise ValueError("V name collision")
+        lines.append(f"fn e_{item['id']}(n int) int {{")
+        lines.append("  _ = n")
+        for name in sorted(variables):lines.append(f"  mut v_{name} := 0")
+        for name in sorted(arrays):lines.append(f"  mut v_{name} := []int{{}}")
+        depth,blocks=1,[]
+        for line in body:
+            pad="  "*depth
+            if line=="end":
+                kind,name=blocks.pop()
+                if kind=="for":lines.append(pad+f"v_{name}++")
+                depth-=1;lines.append("  "*depth+"}");continue
+            if line=="else":
+                lines.append("  "*(depth-1)+"} else {");continue
+            m=re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)",line)
+            if m:
+                _,name,size=m.groups()
+                lines.append(pad+f"v_{name} = []int{{len: {expr(size)}}}");continue
+            m=re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)",line)
+            if m:
+                name,start,stop=m.groups()
+                lines.append(pad+f"v_{name} = {expr(start)}")
+                lines.append(pad+f"for v_{name} < {expr(stop)} {{")
+                blocks.append(("for",name));depth+=1;continue
+            m=re.fullmatch(r"(if|while)\s+(.+)",line)
+            if m:
+                kind,test=m.groups()
+                lines.append(pad+("if " if kind=="if" else "for ")+expr(test)+" {")
+                blocks.append((kind,None));depth+=1;continue
+            if line.startswith("return "):
+                lines.append(pad+"return "+expr(line[7:]));continue
+            if line.startswith("let "):line=line[4:]
+            a,b=line.split("=",1)
+            lines.append(pad+expr(a.strip())+" = "+expr(b.strip()))
+        if blocks:raise ValueError("unclosed V block")
+        lines.extend(["}",""])
+    lines.extend(["fn main() {","  if os.args.len != 3 { exit(2) }","  n := os.args[2].int()",
+                  "  mut result := 0","  match os.args[1] {"])
+    lines.extend(f"    '{x['id']}' {{ result = e_{x['id']}(n) }}" for x in algorithms)
+    lines.extend(["    else { exit(2) }","  }","  println(result)","}",""])
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "chicken", "typescript", "coffee", "emacs-lisp", "postscript", "vb", "basic", "mit-scheme", "objc", "sml", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell", "algol", "prolog", "rexx", "cobol", "icon"), default="python")
+    parser.add_argument("--target", choices=("python", "v", "modula", "bash", "chicken", "typescript", "coffee", "emacs-lisp", "postscript", "vb", "basic", "mit-scheme", "objc", "sml", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell", "algol", "prolog", "rexx", "cobol", "icon"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","chicken":"championship_generated.chicken.scm","sml":"championship_generated.sml","vb":"championship_generated.vb","postscript":"championship_generated.ps","coffee":"championship_generated.coffee","typescript":"championship_typescript.ts","emacs-lisp":"championship_generated.el","basic":"championship_generated.yab","mit-scheme":"championship_generated.mit.scm","objc":"championship_generated_objc.m","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1","algol":"championship_generated.a68","prolog":"championship_generated.pl","rexx":"championship_generated.rexx","cobol":"championship.cob","icon":"championship_generated.icn"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","v":"championship_generated.v","modula":"Championship.mod","bash":"championship_bash.sh","chicken":"championship_generated.chicken.scm","sml":"championship_generated.sml","vb":"championship_generated.vb","postscript":"championship_generated.ps","coffee":"championship_generated.coffee","typescript":"championship_typescript.ts","emacs-lisp":"championship_generated.el","basic":"championship_generated.yab","mit-scheme":"championship_generated.mit.scm","objc":"championship_generated_objc.m","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1","algol":"championship_generated.a68","prolog":"championship_generated.pl","rexx":"championship_generated.rexx","cobol":"championship.cob","icon":"championship_generated.icn"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"chicken":render_chicken,"sml":render_sml,"vb":render_vb,"postscript":render_postscript,"coffee":render_coffee,"typescript":render_typescript,"emacs-lisp":render_emacs_lisp,"basic":render_basic,"mit-scheme":render_mit_scheme,"objc":render_objc,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell"),"algol":render_algol,"prolog":render_prolog,"rexx":render_rexx,"cobol":render_cobol,"icon":render_icon}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"v":render_v,"modula":render_modula,"bash":render_bash,"chicken":render_chicken,"sml":render_sml,"vb":render_vb,"postscript":render_postscript,"coffee":render_coffee,"typescript":render_typescript,"emacs-lisp":render_emacs_lisp,"basic":render_basic,"mit-scheme":render_mit_scheme,"objc":render_objc,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell"),"algol":render_algol,"prolog":render_prolog,"rexx":render_rexx,"cobol":render_cobol,"icon":render_icon}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
