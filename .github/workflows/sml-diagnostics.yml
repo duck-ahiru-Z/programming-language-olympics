@@ -20,7 +20,9 @@ jobs:
               for n in sizes:
                   args=[event,str(n)]
                   expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
-                  actual=subprocess.check_output(["poly","--script","build/championship_generated.sml",*args],timeout=120)
+                  p=subprocess.run(["poly","--script","build/championship_generated.sml",*args],capture_output=True,timeout=120)
+                  if p.returncode: raise SystemExit((p.stdout+p.stderr).decode()[-6000:])
+                  actual=p.stdout
                   if actual != expected: raise SystemExit(f"{args}: {actual!r} != {expected!r}")
           print("PASS Standard ML / PolyML",flush=True)
           PY
