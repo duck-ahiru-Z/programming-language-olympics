@@ -44,6 +44,11 @@ jobs:
         with:
           otp-version: '27.3'
           elixir-version: '1.18.3'
+      - name: Install V release
+        run: |
+          curl --fail --location --retry 3 https://github.com/vlang/v/releases/download/0.4.12/v_linux.zip -o "$RUNNER_TEMP/v.zip"
+          unzip -q "$RUNNER_TEMP/v.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/v" >> "$GITHUB_PATH"
       - name: Install packaged participant runtimes
         run: |
           sudo apt-get update
