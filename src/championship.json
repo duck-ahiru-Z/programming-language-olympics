@@ -834,6 +834,95 @@
           "--version"
         ]
       ]
+    },
+    "scheme-guile": {
+      "run": [
+        "guile-3.0",
+        "--no-auto-compile",
+        "-s",
+        "build/championship_generated.scm"
+      ],
+      "versions": [
+        [
+          "guile-3.0",
+          "--version"
+        ]
+      ]
+    },
+    "scheme-chez": {
+      "run": [
+        "chezscheme",
+        "--script",
+        "build/championship_generated.scm"
+      ],
+      "versions": [
+        [
+          "chezscheme",
+          "--version"
+        ]
+      ]
+    },
+    "clojure-jvm": {
+      "run": [
+        "clojure",
+        "build/championship_generated.clj"
+      ],
+      "versions": [
+        [
+          "clojure",
+          "-e",
+          "(println (clojure-version))"
+        ]
+      ]
+    },
+    "swift-llvm": {
+      "build": [
+        "swiftc",
+        "-O",
+        "build/championship_generated.swift",
+        "-o",
+        "build/champ-swift"
+      ],
+      "run": [
+        "./build/champ-swift"
+      ],
+      "versions": [
+        [
+          "swiftc",
+          "--version"
+        ]
+      ]
+    },
+    "dart-jit": {
+      "run": [
+        "dart",
+        "build/championship_generated.dart"
+      ],
+      "versions": [
+        [
+          "dart",
+          "--version"
+        ]
+      ]
+    },
+    "dart-aot": {
+      "build": [
+        "dart",
+        "compile",
+        "exe",
+        "build/championship_generated.dart",
+        "-o",
+        "build/champ-dart"
+      ],
+      "run": [
+        "./build/champ-dart"
+      ],
+      "versions": [
+        [
+          "dart",
+          "--version"
+        ]
+      ]
     }
   }
 }

@@ -19,7 +19,7 @@ def main():
     (ROOT/"build"/"verification.json").unlink(missing_ok=True)
     generated = run([sys.executable, "src/championship_codegen.py"])
     target_results=[run([sys.executable,"src/championship_codegen.py","--target",target])
-                    for target in ("rust","nim","d","kotlin","csharp","fortran","scala","awk","ocaml","pascal","tcl","luajit","r","lisp")]
+                    for target in ("rust","nim","d","kotlin","csharp","fortran","scala","awk","ocaml","pascal","tcl","luajit","r","lisp","scheme","clojure","swift","dart")]
     if generated.returncode or any(x.returncode for x in target_results):
         print(generated.stderr or next((x.stderr for x in target_results if x.returncode),"")); return 1
     vectors=json.loads((ROOT/"src/oracle_vectors.json").read_text())
@@ -39,14 +39,14 @@ def main():
                 return 1
             references[event, n] = ref.stdout
     passed, failed, skipped = [], [], []
-    for name, cfg in SPEC["languages"].items():
+    for name, cfg in reversed(list(SPEC["languages"].items())):
         build = cfg.get("build")
         if build:
             if not shutil.which(build[0]):
                 skipped.append((name, "missing " + build[0])); continue
             p = run(build)
             if p.returncode:
-                failed.append((name, "compile", p.stderr[-2000:])); continue
+                print(f"FAIL {name}: compile\n{p.stderr[-4000:]}"); return 1
         command = cfg["run"]
         if command[0].startswith("./"):
             if not (ROOT / command[0][2:]).is_file():
