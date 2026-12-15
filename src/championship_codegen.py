@@ -1764,15 +1764,215 @@ def render_zig():
     return "\n".join(lines)
 
 
+def render_groovy():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["package champgroovy", "import groovy.transform.CompileStatic", "@CompileStatic", "class Championship {"]
+    for item in algorithms:
+        lines.append(f"    static int e_{item['id']}(int n) {{")
+        scopes, blocks, serial = [{}], [], 0
+        indent = 2
+
+        def expression_cs(value):
+            def replace(match):
+                name = match.group(0)
+                for scope in reversed(scopes):
+                    if name in scope:
+                        return scope[name]
+                return name
+            value = re.sub(r"\b[A-Za-z_]\w*\b", replace, value)
+            return simple_div_expression(value, lambda a, b: f"(({a}).intdiv({b}))")
+
+        def declare(name):
+            nonlocal serial
+            serial += 1
+            renamed = f"v_{name}_{serial}"
+            scopes[-1][name] = renamed
+            return renamed
+
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                if not blocks:
+                    raise ValueError("unmatched Groovy end")
+                blocks.pop()
+                scopes.pop()
+                indent -= 1
+                lines.append("    " * indent + "}")
+                continue
+            if line == "else":
+                if not blocks or blocks[-1] != "if":
+                    raise ValueError("unmatched Groovy else")
+                scopes.pop()
+                scopes.append({})
+                lines.append("    " * (indent - 1) + "} else {")
+                continue
+            pad = "    " * indent
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                size = expression_cs(size)
+                lines.append(pad + f"int[] {declare(name)} = new int[{size}];")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                start, stop = expression_cs(start), expression_cs(stop)
+                scopes.append({})
+                var = declare(name)
+                lines.append(pad + f"for (int {var} = {start}; {var} < {stop}; ++{var}) {{")
+                blocks.append("for")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + f"{keyword} ({expression_cs(condition)}) {{")
+                scopes.append({})
+                blocks.append(keyword)
+                indent += 1
+                continue
+            if line.startswith("let "):
+                name, value = line[4:].split("=", 1)
+                value = expression_cs(value.strip())
+                lines.append(pad + f"int {declare(name.strip())} = {value};")
+            else:
+                lines.append(pad + expression_cs(line) + ";")
+        if blocks:
+            raise ValueError("unclosed Groovy block: " + item["id"])
+        lines.extend(["    }", ""])
+    lines.extend(["    static void main(String[] args) {", "        int n = Integer.parseInt(args[1]);",
+                  "        int result;", "        switch (args[0]) {"])
+    lines.extend(f'            case "{x["id"]}": result = e_{x["id"]}(n); break;' for x in algorithms)
+    lines.extend(['            default: throw new IllegalArgumentException("unknown event");',
+                  "        }", "        println(result);", "    }", "}", ""])
+    return "\n".join(lines)
+
+def render_haxe():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["class Championship {"]
+    for item in algorithms:
+        lines.append(f"    static function e_{item['id']}(n:Int):Int {{")
+        scopes, blocks, serial = [{}], [], 0
+        indent = 2
+
+        def expression_cs(value):
+            if value.startswith("return "):
+                return "return " + expression_cs(value[7:])
+            assignment = re.search(r"(?<![<>=!])=(?!=)", value)
+            if assignment:
+                return (expression_cs(value[:assignment.start()].strip()) + " = " +
+                        expression_cs(value[assignment.end():].strip()))
+            def emit(node):
+                if isinstance(node, ast.Constant) and isinstance(node.value, int):
+                    return str(node.value)
+                if isinstance(node, ast.Name):
+                    for scope in reversed(scopes):
+                        if node.id in scope:
+                            return scope[node.id]
+                    return node.id
+                if isinstance(node, ast.Subscript):
+                    return f"{emit(node.value)}[{emit(node.slice)}]"
+                if isinstance(node, ast.BinOp):
+                    op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*", ast.Mod:"%"}.get(type(node.op))
+                    if op:
+                        return f"({emit(node.left)} {op} {emit(node.right)})"
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+                    return f"Std.int(({emit(node.args[0])}) / ({emit(node.args[1])}))"
+                if isinstance(node, ast.Compare) and len(node.ops) == 1:
+                    op = {ast.Eq:"==", ast.NotEq:"!=", ast.Lt:"<", ast.LtE:"<=",
+                          ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+                    if op:
+                        return f"({emit(node.left)} {op} {emit(node.comparators[0])})"
+                if isinstance(node, ast.BoolOp):
+                    op = " && " if isinstance(node.op, ast.And) else " || "
+                    return "(" + op.join(emit(v) for v in node.values) + ")"
+                raise ValueError("unsupported Haxe expression: " + ast.dump(node))
+            return emit(parse_dsl_expression(value))
+
+        def declare(name):
+            nonlocal serial
+            serial += 1
+            renamed = f"v_{name}_{serial}"
+            scopes[-1][name] = renamed
+            return renamed
+
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                if not blocks:
+                    raise ValueError("unmatched Haxe end")
+                blocks.pop()
+                scopes.pop()
+                indent -= 1
+                lines.append("    " * indent + "}")
+                continue
+            if line == "else":
+                if not blocks or blocks[-1] != "if":
+                    raise ValueError("unmatched Haxe else")
+                scopes.pop()
+                scopes.append({})
+                lines.append("    " * (indent - 1) + "} else {")
+                continue
+            pad = "    " * indent
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                size = expression_cs(size)
+                lines.append(pad + f"var {declare(name)}:Array<Int> = [for (_ in 0...({size})) 0];")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                start, stop = expression_cs(start), expression_cs(stop)
+                scopes.append({})
+                var = declare(name)
+                lines.append(pad + f"for ({var} in ({start})...({stop})) {{")
+                blocks.append("for")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + f"{keyword} ({expression_cs(condition)}) {{")
+                scopes.append({})
+                blocks.append(keyword)
+                indent += 1
+                continue
+            if line.startswith("let "):
+                name, value = line[4:].split("=", 1)
+                value = expression_cs(value.strip())
+                lines.append(pad + f"var {declare(name.strip())}:Int = {value};")
+            else:
+                lines.append(pad + expression_cs(line) + ";")
+        if blocks:
+            raise ValueError("unclosed Haxe block: " + item["id"])
+        lines.extend(["    }", ""])
+    lines.extend(["    static function main() {", "        var args = Sys.args();",
+                  "        var n = Std.parseInt(args[1]);", "        var result:Int = switch (args[0]) {"])
+    lines.extend(f'            case "{x["id"]}": e_{x["id"]}(n);' for x in algorithms)
+    lines.extend(['            default: throw "unknown event";', "        };", "        Sys.println(result);", "    }", "}", ""])
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
