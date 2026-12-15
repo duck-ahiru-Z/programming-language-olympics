@@ -1,0 +1,27 @@
+name: Bash diagnostics
+on:
+  push:
+    branches: [debug/bash]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: python3 src/championship_codegen.py --target bash
+      - run: |
+          python3 - <<'PY'
+          import json, subprocess
+          spec=json.load(open("src/championship.json"))
+          for event,sizes in spec["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  p=subprocess.run(["bash","build/championship_bash.sh",*args],capture_output=True,timeout=600)
+                  if p.returncode or p.stdout != expected:
+                      raise SystemExit(f"{args}: stdout={p.stdout[-1000:]!r}, stderr={p.stderr[-2000:]!r}, expected={expected!r}")
+              print("PASS",event,flush=True)
+          print("PASS Bash",flush=True)
+          PY
