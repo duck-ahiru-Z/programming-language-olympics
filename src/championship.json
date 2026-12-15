@@ -1386,6 +1386,54 @@
           "-version"
         ]
       ]
+    },
+    "sml-polyml": {
+      "run": [
+        "poly",
+        "--script",
+        "build/championship_generated.sml"
+      ],
+      "versions": [
+        [
+          "poly",
+          "--version"
+        ]
+      ]
+    },
+    "lisp-ecl": {
+      "run": [
+        "ecl",
+        "-norc",
+        "-shell",
+        "build/championship_generated.lisp"
+      ],
+      "versions": [
+        [
+          "ecl",
+          "--version"
+        ]
+      ]
+    },
+    "csharp-dotnet": {
+      "build": [
+        "dotnet",
+        "build",
+        "src/champ-csharp-dotnet.csproj",
+        "-c",
+        "Release",
+        "-o",
+        "build/champ-csharp-dotnet"
+      ],
+      "run": [
+        "dotnet",
+        "build/champ-csharp-dotnet/champ-csharp-dotnet.dll"
+      ],
+      "versions": [
+        [
+          "dotnet",
+          "--version"
+        ]
+      ]
     }
   }
 }
