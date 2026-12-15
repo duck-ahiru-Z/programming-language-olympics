@@ -194,3 +194,122 @@ def janet():
     return "\n".join(out)
 
 
+def gleam_expr(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int): return str(node.value)
+    if isinstance(node, ast.Name): return "s.n" if node.id == "n" else "s.v_" + node.id
+    if isinstance(node, ast.Subscript):
+        return f"get(s.a_{node.value.id}, {{ {gleam_expr(node.slice)} + 1 }})"
+    if isinstance(node, ast.BinOp):
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}[type(node.op)]
+        return f"{{ {gleam_expr(node.left)} {op} {gleam_expr(node.right)} }}"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return f"{{ {gleam_expr(node.args[0])} / {gleam_expr(node.args[1])} }}"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}[type(node.ops[0])]
+        return f"{{ {gleam_expr(node.left)} {op} {gleam_expr(node.comparators[0])} }}"
+    if isinstance(node, ast.BoolOp):
+        op = " && " if isinstance(node.op, ast.And) else " || "
+        return "{ " + op.join(gleam_expr(x) for x in node.values) + " }"
+    raise ValueError(ast.dump(node))
+
+
+def gleam():
+    algorithms = json.loads(cg.DSL_PATH.read_text())
+    expr = lambda text: gleam_expr(cg.parse_dsl_expression(text))
+    out = [
+        "pub type Buffer",
+        '@external(erlang, "atomics", "new") fn buffer(n: Int, options: List(Int)) -> Buffer',
+        '@external(erlang, "atomics", "get") fn get(b: Buffer, i: Int) -> Int',
+        '@external(erlang, "atomics", "put") fn put(b: Buffer, i: Int, v: Int) -> Nil',
+        '@external(erlang, "init", "get_plain_arguments") fn args() -> List(List(Int))',
+        '@external(erlang, "unicode", "characters_to_binary") fn text(s: List(Int)) -> String',
+        '@external(erlang, "erlang", "list_to_integer") fn number(s: List(Int)) -> Int',
+        '@external(erlang, "io", "put_chars") fn output(s: String) -> Nil',
+        '@external(erlang, "erlang", "integer_to_binary") fn decimal(n: Int) -> String',
+        "fn make_buffer(n: Int) -> Buffer { buffer(case n { 0 -> 1 _ -> n }, []) }",
+    ]
+    for item in algorithms:
+        event = item["id"]
+        typename = "State" + "".join(p.capitalize() for p in event.split("_"))
+        lines = [line.strip() for line in item["body"].splitlines() if line.strip()]
+        arrays, variables = set(), set()
+        for line in lines:
+            m = re.match(r"(array|byte|let|for)\s+(\w+)", line)
+            if m: (arrays if m.group(1) in ("array", "byte") else variables).add(m.group(2))
+        if arrays & variables or "n" in arrays | variables: raise ValueError("name collision " + event)
+        fields = ["n: Int"] + [f"v_{v}: Int" for v in sorted(variables)] + [f"a_{v}: Buffer" for v in sorted(arrays)]
+        out.append(f"type {typename} {{ {typename}(" + ", ".join(fields) + ") }")
+
+        def parse_block(pos):
+            block = []
+            while pos < len(lines) and lines[pos] not in ("end", "else"):
+                line = lines[pos]; pos += 1
+                if line.startswith("for ") or line.startswith("if ") or line.startswith("while "):
+                    body, pos = parse_block(pos)
+                    other = []
+                    if pos < len(lines) and lines[pos] == "else":
+                        other, pos = parse_block(pos + 1)
+                    if pos >= len(lines) or lines[pos] != "end": raise ValueError("unclosed " + event)
+                    pos += 1
+                    block.append((line, body, other))
+                else: block.append((line, None, None))
+            return block, pos
+
+        block, end = parse_block(0)
+        if end != len(lines): raise ValueError("unexpected end " + event)
+        nodes = []
+        def add(node):
+            nodes.append(node)
+            return len(nodes) - 1
+        def call(idx, state="s"):
+            return f"step_{event}_{idx}({state})"
+        def update(field, value, nxt):
+            return call(nxt, f"{typename}(..s, {field}: {value})")
+        def compile_block(block, nxt):
+            for line, body, other in reversed(block):
+                if line.startswith("return "):
+                    nxt = add(expr(line[7:])); continue
+                if line.startswith("for "):
+                    m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+                    name, start, stop = m.groups()
+                    cond = add("")
+                    inc = add(update("v_" + name, f"{{ s.v_{name} + 1 }}", cond))
+                    entry = compile_block(body, inc)
+                    nodes[cond] = f"case s.v_{name} < {expr(stop)} {{ True -> {call(entry)} False -> {call(nxt)} }}"
+                    nxt = add(update("v_" + name, expr(start), cond)); continue
+                if line.startswith("if ") or line.startswith("while "):
+                    kind, condition = line.split(" ", 1)
+                    cond = add("")
+                    yes = compile_block(body, cond if kind == "while" else nxt)
+                    no = compile_block(other, nxt) if other else nxt
+                    nodes[cond] = f"case {expr(condition)} {{ True -> {call(yes)} False -> {call(no)} }}"
+                    nxt = cond; continue
+                m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+                if m:
+                    _, name, size = m.groups()
+                    nxt = add(update("a_" + name, f"make_buffer({expr(size)})", nxt)); continue
+                if line.startswith("let "): line = line[4:]
+                left, right = line.split("=", 1); left, right = left.strip(), right.strip()
+                m = re.fullmatch(r"(\w+)\[(.+)\]", left)
+                if m:
+                    name, index = m.groups()
+                    nxt = add(f"{{ let _ = put(s.a_{name}, {expr(index)} + 1, {expr(right)}) {call(nxt)} }}")
+                else:
+                    nxt = add(update("v_" + left, expr(right), nxt))
+            return nxt
+        entry = compile_block(block, -1)
+        for i, body in enumerate(nodes):
+            if body.startswith("{ "): out.append(f"fn step_{event}_{i}(s: {typename}) -> Int {body}")
+            else: out.append(f"fn step_{event}_{i}(s: {typename}) -> Int {{ {body} }}")
+        init = ["n: n"] + [f"v_{v}: 0" for v in sorted(variables)] + [f"a_{v}: dummy" for v in sorted(arrays)]
+        out.append(f"fn e_{event}(n: Int) -> Int {{")
+        if arrays: out.append("  let dummy = make_buffer(1)")
+        out.append(f"  {call(entry, typename + '(' + ', '.join(init) + ')')}")
+        out.append("}")
+    out += ["pub fn main() {", "  let assert [event, n] = args()",
+            "  let n = number(n)", "  let result = case text(event) {"]
+    out += [f'    "{item["id"]}" -> e_{item["id"]}(n)' for item in algorithms]
+    out += ['    _ -> panic as "unknown event"', "  }", '  let _ = output(decimal(result) <> "\\n")', "  Nil", "}", ""]
+    return "\n".join(out)
+
+

@@ -109,6 +109,12 @@ jobs:
           tar -xzf "$RUNNER_TEMP/janet.tar.gz" -C "$RUNNER_TEMP/janet"
           cp "$(find "$RUNNER_TEMP/janet" -type f -name janet | head -1)" "$RUNNER_TEMP/janet-bin"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Install Gleam
+        run: |
+          curl -fL --retry 3 https://github.com/gleam-lang/gleam/releases/download/v1.19.2/gleam-v1.19.2-x86_64-unknown-linux-musl.tar.gz -o "$RUNNER_TEMP/gleam.tar.gz"
+          mkdir "$RUNNER_TEMP/gleam"
+          tar -xzf "$RUNNER_TEMP/gleam.tar.gz" -C "$RUNNER_TEMP/gleam"
+          echo "$RUNNER_TEMP/gleam" >> "$GITHUB_PATH"
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Compile and behavior-check participants
