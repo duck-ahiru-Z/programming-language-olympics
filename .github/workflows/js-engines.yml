@@ -36,7 +36,7 @@ jobs:
           Path("build").mkdir(exist_ok=True)
           shim='const process = {argv: ["engine", "script", ...' + ("arguments" if engine=="jsc" else "scriptArgs") + ']};\n'
           Path("build/champ-engine.js").write_text(shim+source)
-          cmd=["jsc" if engine=="jsc" else "js115","build/champ-engine.js","--"]
+          cmd=["jsc","build/champ-engine.js","--"] if engine=="jsc" else ["js115","-f","build/champ-engine.js","--"]
           spec=json.load(open("src/championship.json"))
           for event,sizes in spec["events"].items():
               for n in sizes:
