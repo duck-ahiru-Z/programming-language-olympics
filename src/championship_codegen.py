@@ -3094,15 +3094,160 @@ def render_extra(target):
     return "\n".join(lines)
 
 
+
+def rexx_expr(node, scopes):
+    def val(n):
+        return rexx_expr(n, scopes)
+    def lookup(name):
+        for scope in reversed(scopes):
+            if name in scope:
+                return scope[name]
+        raise ValueError("unknown REXX variable " + name)
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return "n" if node.id == "n" else lookup(node.id)[0]
+    if isinstance(node, ast.Subscript):
+        key, kind = lookup(node.value.id)
+        return f"value('{key.upper()}.' || ({val(node.slice)}))"
+    if isinstance(node, ast.BinOp):
+        a, b = val(node.left), val(node.right)
+        if isinstance(node.op, ast.Mod):
+            return f"modp({a}, {b})"
+        op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return f"({val(node.args[0])} % {val(node.args[1])})"
+    raise ValueError("unsupported REXX expression " + ast.dump(node))
+
+def render_rexx():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["numeric digits 18", "parse arg event n", "select"]
+    lines.extend(f"  when event = '{x['id']}' then answer = e_{x['id']}(n)" for x in algorithms)
+    lines.extend(["  otherwise exit 2", "end", "say answer", "exit 0", "",
+                  "modp: procedure", "  parse arg a, b", "  return ((a // b) + b) // b", ""])
+    for item in algorithms:
+        lines.extend([f"e_{item['id']}: procedure", "  parse arg n", "  numeric digits 18"])
+        scopes, blocks, serial, indent = [{}], [], 0, 1
+        def emit(s):
+            lines.append("  " * indent + s)
+        def expr(s):
+            return rexx_expr(parse_dsl_expression(s), scopes)
+        def fresh():
+            nonlocal serial
+            serial += 1
+            return f"v_{serial}"
+        def declare(name, kind):
+            key = fresh()
+            scopes[-1][name] = (key, kind)
+            return key
+        def lookup(name):
+            for scope in reversed(scopes):
+                if name in scope:
+                    return scope[name]
+            raise ValueError("unknown REXX assignment " + name)
+        def cond(node):
+            if isinstance(node, ast.BoolOp):
+                result = cond(node.values[0])
+                for part in node.values[1:]:
+                    emit(f"if {result} then do" if isinstance(node.op, ast.And) else f"if \\ {result} then do")
+                    result2 = cond(part)
+                    emit(f"{result} = {result2}")
+                    emit("end")
+                return result
+            if isinstance(node, ast.Compare) and len(node.ops) == 1:
+                op = {ast.Eq:"=", ast.NotEq:"\\=", ast.Lt:"<", ast.LtE:"<=",
+                      ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+                if op:
+                    key = fresh()
+                    emit(f"{key} = ({rexx_expr(node.left, scopes)} {op} {rexx_expr(node.comparators[0], scopes)})")
+                    return key
+            raise ValueError("unsupported REXX condition")
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                kind, key = blocks.pop()
+                if kind == "for":
+                    emit(f"{key} = {key} + 1")
+                scopes.pop()
+                indent -= 1
+                emit("end")
+                continue
+            if line == "else":
+                scopes.pop()
+                scopes.append({})
+                lines.append("  " * (indent - 1) + "end; else do")
+                continue
+            m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if m:
+                _, name, size = m.groups()
+                key = declare(name, "array")
+                emit(f"{key}. = 0")
+                continue
+            m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if m:
+                name, start, stop = m.groups()
+                start = expr(start)
+                scopes.append({})
+                key = declare(name, "scalar")
+                stop = expr(stop)
+                emit(f"{key} = {start}")
+                emit("do forever")
+                indent += 1
+                emit(f"if {key} >= {stop} then leave")
+                blocks.append(("for", key))
+                continue
+            m = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if m:
+                kind, condition = m.groups()
+                if kind == "while":
+                    emit("do forever")
+                    indent += 1
+                    result = cond(parse_dsl_expression(condition))
+                    emit(f"if \\ {result} then leave")
+                else:
+                    result = cond(parse_dsl_expression(condition))
+                    emit(f"if {result} then do")
+                    indent += 1
+                scopes.append({})
+                blocks.append((kind, None))
+                continue
+            if line.startswith("return "):
+                emit(f"return {expr(line[7:])}")
+            elif line.startswith("let "):
+                name, value = line[4:].split("=", 1)
+                value = expr(value.strip())
+                emit(f"{declare(name.strip(), 'scalar')} = {value}")
+            else:
+                left, right = line.split("=", 1)
+                left, right = left.strip(), expr(right.strip())
+                m = re.fullmatch(r"(\w+)\[(.+)\]", left)
+                if m:
+                    key, _ = lookup(m.group(1))
+                    emit(f"unused = value('{key.upper()}.' || ({expr(m.group(2))}), {right})")
+                else:
+                    emit(f"{lookup(left)[0]} = {right}")
+        if blocks:
+            raise ValueError("unclosed REXX block")
+        lines.extend(["  return", ""])
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell", "rexx"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1","rexx":"championship_generated.rexx"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell")}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell"),"rexx":render_rexx}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
