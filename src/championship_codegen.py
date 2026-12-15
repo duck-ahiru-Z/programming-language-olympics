@@ -3222,11 +3222,11 @@ def render_algol():
     lines.extend(["PROC printnat = (INT v) VOID: (",
                   '  IF v >= 10 THEN printnat(v OVER 10) FI;',
                   '  print(REPR (ABS "0" + v MOD 10))', ");",
-                  "STRING ns = argv(5);", "INT n := 0;",
-                  'FOR i FROM LWB ns TO UPB ns DO n := n * 10 + ABS ns[i] - ABS "0" OD;',
+                  "STRING ns = argv(5);", "INT inputsize := 0;",
+                  'FOR i FROM LWB ns TO UPB ns DO inputsize := inputsize * 10 + ABS ns[i] - ABS "0" OD;',
                   "INT result := 0;"])
     for i, item in enumerate(algorithms):
-        lines.append(f'{"IF" if i == 0 else "ELIF"} argv(4) = "{item["id"]}" THEN result := e{i}(n)')
+        lines.append(f'{"IF" if i == 0 else "ELIF"} argv(4) = "{item["id"]}" THEN result := e{i}(inputsize)')
     lines.extend(["ELSE stop FI;", 'IF result < 0 THEN print("-"); result := -result FI;',
                   "printnat(result); print(newline)", ""])
     return "\n".join(lines)
