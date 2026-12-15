@@ -4464,7 +4464,7 @@ def render_modula():
         raise ValueError("Modula-2 event identifiers differ")
     expr=lambda s:modula_value(parse_dsl_expression(s))
     lines=["MODULE Championship;",
-           "FROM SYSTEM IMPORT ADDRESS, CAST;",
+           "FROM SYSTEM IMPORT ADDRESS;",
            "FROM Storage IMPORT ALLOCATE;",
            "FROM Args IMPORT GetArg;",
            "FROM InOut IMPORT WriteInt, WriteLn;",
