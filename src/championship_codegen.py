@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Render the championship event DSL to a standalone Python implementation."""
 import argparse
+import ast
 import json
 import re
 from pathlib import Path
@@ -487,15 +488,295 @@ def render_csharp():
                   "        }", "        Console.WriteLine(result);", "    }", "}", ""])
     return "\n".join(lines)
 
+
+def parse_dsl_expression(text):
+    return ast.parse(text.replace("&&", " and ").replace("||", " or "), mode="eval").body
+
+def fortran_value(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Subscript):
+        return f"{fortran_value(node.value)}({fortran_value(node.slice)})"
+    if isinstance(node, ast.BinOp):
+        a, b = fortran_value(node.left), fortran_value(node.right)
+        if isinstance(node.op, ast.Mod):
+            return f"mod({a}, {b})"
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div" and len(node.args) == 2:
+        return f"({fortran_value(node.args[0])} / {fortran_value(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq: "==", ast.NotEq: "/=", ast.Lt: "<", ast.LtE: "<=",
+              ast.Gt: ">", ast.GtE: ">="}.get(type(node.ops[0]))
+        if op:
+            return f"({fortran_value(node.left)} {op} {fortran_value(node.comparators[0])})"
+    raise ValueError("unsupported Fortran expression: " + ast.dump(node))
+
+def fortran_expr(text):
+    return fortran_value(parse_dsl_expression(text))
+
+def fortran_condition(node, indent):
+    # Fortran does not guarantee short circuit evaluation. Emit guarded statements.
+    pad = "    " * indent
+    if isinstance(node, ast.BoolOp):
+        lines = fortran_condition(node.values[0], indent)
+        for value in node.values[1:]:
+            test = "cond" if isinstance(node.op, ast.And) else ".not. cond"
+            lines.append(pad + f"if ({test}) then")
+            lines.extend(fortran_condition(value, indent + 1))
+            lines.append(pad + "end if")
+        return lines
+    return [pad + f"cond = {fortran_value(node)}"]
+
+def render_fortran():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["module championship", "  use iso_fortran_env, only: int32",
+             "  implicit none", "contains"]
+    for item in algorithms:
+        body = [line.strip() for line in item["body"].splitlines() if line.strip()]
+        arrays, variables = set(), set()
+        for line in body:
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                arrays.add(match.group(2))
+            match = re.match(r"(?:let|for)\s+(\w+)", line)
+            if match:
+                variables.add(match.group(1))
+        if arrays & variables or "n" in arrays | variables or "cond" in arrays | variables:
+            raise ValueError("Fortran name collision: " + item["id"])
+        lines.extend([f"  integer(int32) function e_{item['id']}(n) result(answer)",
+                      "    integer(int32), intent(in) :: n", "    logical :: cond"])
+        if variables:
+            lines.append("    integer(int32) :: " + ", ".join(sorted(variables)))
+        for array in sorted(arrays):
+            lines.append(f"    integer(int32), allocatable :: {array}(:)")
+        indent, blocks = 2, []
+        for line in body:
+            pad = "    " * indent
+            if line == "end":
+                if not blocks:
+                    raise ValueError("unmatched Fortran end")
+                block = blocks.pop()
+                indent -= 1
+                lines.append("    " * indent + ("end if" if block == "if" else "end do"))
+                continue
+            if line == "else":
+                if not blocks or blocks[-1] != "if":
+                    raise ValueError("unmatched Fortran else")
+                lines.append("    " * (indent - 1) + "else")
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                lines.extend([pad + f"allocate({name}(0:({fortran_expr(size)})-1))",
+                              pad + f"{name} = 0"])
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                var, start, stop = match.groups()
+                lines.append(pad + f"do {var} = {fortran_expr(start)}, ({fortran_expr(stop)})-1")
+                blocks.append("do")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                if keyword == "while":
+                    lines.append(pad + "do")
+                    blocks.append("do")
+                    indent += 1
+                    lines.extend(fortran_condition(parse_dsl_expression(condition), indent))
+                    lines.append("    " * indent + "if (.not. cond) exit")
+                else:
+                    lines.extend(fortran_condition(parse_dsl_expression(condition), indent))
+                    lines.append(pad + "if (cond) then")
+                    blocks.append("if")
+                    indent += 1
+                continue
+            if line.startswith("let "):
+                line = line[4:]
+            if line.startswith("return "):
+                lines.extend([pad + "answer = " + fortran_expr(line[7:]), pad + "return"])
+            else:
+                left, right = line.split("=", 1)
+                lines.append(pad + fortran_expr(left.strip()) + " = " + fortran_expr(right.strip()))
+        if blocks:
+            raise ValueError("unclosed Fortran block: " + item["id"])
+        lines.extend(["  end function", ""])
+    lines.extend(["end module", "program main", "  use championship", "  implicit none",
+                  "  character(len=128) :: event, arg", "  integer(int32) :: n, answer",
+                  "  call get_command_argument(1, event)", "  call get_command_argument(2, arg)",
+                  "  read(arg, *) n", "  select case (trim(event))"])
+    lines.extend(f'  case ("{x["id"]}"); answer = e_{x["id"]}(n)' for x in algorithms)
+    lines.extend(["  case default; stop 1", "  end select", "  write(*, '(I0)') answer",
+                  "end program", ""])
+    return "\n".join(lines)
+
+
+def scala_value(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Subscript):
+        return f"{scala_value(node.value)}({scala_value(node.slice)})"
+    if isinstance(node, ast.BinOp):
+        a, b = scala_value(node.left), scala_value(node.right)
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div" and len(node.args) == 2:
+        return f"({scala_value(node.args[0])} / {scala_value(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=",
+              ast.Gt: ">", ast.GtE: ">="}.get(type(node.ops[0]))
+        if op:
+            return f"({scala_value(node.left)} {op} {scala_value(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        op = " && " if isinstance(node.op, ast.And) else " || "
+        return "(" + op.join(scala_value(v) for v in node.values) + ")"
+    raise ValueError("unsupported Scala expression: " + ast.dump(node))
+
+def scala_expr(text):
+    return scala_value(parse_dsl_expression(text))
+
+def render_scala():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["object ScalaChampionship {"]
+    for item in algorithms:
+        lines.append(f"  def e_{item['id']}(n: Int): Int = {{")
+        indent = 2
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                indent -= 1
+                if indent < 2:
+                    raise ValueError(f"{item['id']}: unmatched end")
+                lines.append("  " * indent + "}")
+                continue
+            if line == "else":
+                indent -= 1
+                lines.append("  " * indent + "} else {")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                code = f"val {name} = new Array[Int]({scala_expr(size)})"
+            else:
+                match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+                if match:
+                    var, start, stop = match.groups()
+                    lines.append("  " * indent + f"for ({var} <- ({scala_expr(start)}) until ({scala_expr(stop)})) {{")
+                    indent += 1
+                    continue
+                match = re.fullmatch(r"(if|while)\s+(.+)", line)
+                if match:
+                    keyword, condition = match.groups()
+                    lines.append("  " * indent + f"{keyword} ({scala_expr(condition)}) {{")
+                    indent += 1
+                    continue
+                if line.startswith("let "):
+                    name, value = line[4:].split("=", 1)
+                    code = f"var {name.strip()} = {scala_expr(value.strip())}"
+                elif line.startswith("return "):
+                    code = "return " + scala_expr(line[7:])
+                else:
+                    left, right = line.split("=", 1)
+                    code = scala_expr(left.strip()) + " = " + scala_expr(right.strip())
+            lines.append("  " * indent + code)
+        if indent != 2:
+            raise ValueError(f"{item['id']}: unclosed block")
+        lines.extend(["  }", ""])
+    lines.extend(["  def main(args: Array[String]): Unit = {", "    val n = args(1).toInt",
+                  "    val result = args(0) match {"])
+    lines.extend(f'      case "{x["id"]}" => e_{x["id"]}(n)' for x in algorithms)
+    lines.extend(['      case _ => throw new IllegalArgumentException("unknown event")',
+                  "    }", "    println(result)", "  }", "}", ""])
+    return "\n".join(lines)
+
+
+def awk_expression(text):
+    return simple_div_expression(text, lambda a, b: f"divi({a}, {b})")
+
+def render_awk():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["# Generated from championship_algorithms.json",
+             "function divi(a, b) { return int(a / b) }", ""]
+    for item in algorithms:
+        body = [line.strip() for line in item["body"].splitlines() if line.strip()]
+        locals_ = {"__idx"}
+        for line in body:
+            match = re.match(r"(?:array|byte|let|for)\s+(\w+)", line)
+            if match:
+                locals_.add(match.group(1))
+        locals_.discard("n")
+        lines.append(f"function e_{item['id']}(n,    {', '.join(sorted(locals_))}) {{")
+        indent = 1
+        for line in body:
+            pad = "    " * indent
+            if line == "end":
+                indent -= 1
+                if indent < 1:
+                    raise ValueError(f"{item['id']}: unmatched end")
+                lines.append("    " * indent + "}")
+                continue
+            if line == "else":
+                lines.append("    " * (indent - 1) + "} else {")
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                lines.append(pad + f"for (__idx = 0; __idx < ({awk_expression(size)}); ++__idx) {name}[__idx] = 0")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                var, start, stop = match.groups()
+                lines.append(pad + f"for ({var} = {awk_expression(start)}; {var} < ({awk_expression(stop)}); ++{var}) {{")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + f"{keyword} ({awk_expression(condition)}) {{")
+                indent += 1
+                continue
+            if line.startswith("let "):
+                line = line[4:]
+            lines.append(pad + awk_expression(line))
+        if indent != 1:
+            raise ValueError(f"{item['id']}: unclosed block")
+        lines.extend(["}", ""])
+    lines.extend(["BEGIN {", "    n = ARGV[2] + 0"])
+    for i, item in enumerate(algorithms):
+        prefix = "if" if i == 0 else "else if"
+        lines.append(f'    {prefix} (ARGV[1] == "{item["id"]}") result = e_{item["id"]}(n)')
+    lines.extend(["    else exit 1", '    printf "%.0f\\n", result', "    exit", "}", ""])
+    return "\n".join(lines)
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
