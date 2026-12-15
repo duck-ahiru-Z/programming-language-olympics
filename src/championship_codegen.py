@@ -3094,15 +3094,763 @@ def render_extra(target):
     return "\n".join(lines)
 
 
+def algol_expression(node, scopes):
+    def val(n):
+        return algol_expression(n, scopes)
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        if node.id == "n":
+            return "n"
+        for scope in reversed(scopes):
+            if node.id in scope:
+                return scope[node.id]
+        raise ValueError("unknown Algol variable " + node.id)
+    if isinstance(node, ast.Subscript):
+        return f"{val(node.value)}[{val(node.slice)}]"
+    if isinstance(node, ast.BinOp):
+        op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*", ast.Mod:"MOD"}.get(type(node.op))
+        if op:
+            return f"((({val(node.left)} MOD {val(node.right)}) + {val(node.right)}) MOD {val(node.right)})" if isinstance(node.op, ast.Mod) else f"({val(node.left)} {op} {val(node.right)})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return f"({val(node.args[0])} OVER {val(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq:"=", ast.NotEq:"/=", ast.Lt:"<", ast.LtE:"<=",
+              ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+        if op:
+            return f"({val(node.left)} {op} {val(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        parts = [val(v) for v in node.values]
+        result = parts[-1]
+        for part in reversed(parts[:-1]):
+            result = (f"(IF {part} THEN {result} ELSE FALSE FI)" if isinstance(node.op, ast.And)
+                      else f"(IF {part} THEN TRUE ELSE {result} FI)")
+        return result
+    raise ValueError("unsupported Algol expression: " + ast.dump(node))
+
+def render_algol():
+    separator = ";\n"
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    def pad(s):
+        return "\n".join("  " + line for line in s.splitlines())
+    lines = []
+    for index, item in enumerate(algorithms):
+        scopes, serial, pos = [{}], 0, 0
+        source = [x.strip() for x in item["body"].splitlines() if x.strip()]
+        def expr(s):
+            return algol_expression(parse_dsl_expression(s), scopes)
+        def declare(name):
+            nonlocal serial
+            serial += 1
+            key = f"v{serial}"
+            scopes[-1][name] = key
+            return key
+        def block():
+            nonlocal pos
+            out = []
+            while pos < len(source):
+                line = source[pos]
+                if line in ("end", "else"):
+                    break
+                pos += 1
+                m = re.fullmatch(r"(array|byte|let)\s+(\w+)\s+(.+)", line)
+                if m:
+                    kind, name, rest = m.groups()
+                    value = expr(rest[1:].strip() if kind == "let" else rest)
+                    scopes.append({})
+                    key = declare(name)
+                    if kind == "let":
+                        decl = f"INT {key} := {value};"
+                        init = ""
+                    else:
+                        decl = f"REF [] INT {key} = HEAP [0 : {value} - 1] INT;"
+                        init = f"FOR z{serial} FROM 0 TO {value} - 1 DO {key}[z{serial}] := 0 OD;\n"
+                    rest_block = block()
+                    scopes.pop()
+                    out.append(f"BEGIN\n{pad(decl)}\n{pad(init + separator.join(rest_block))}\nEND")
+                    break
+                m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+                if m:
+                    name, start, stop = m.groups()
+                    start, stop = expr(start), expr(stop)
+                    scopes.append({})
+                    key = declare(name)
+                    body = block()
+                    scopes.pop()
+                    if pos >= len(source) or source[pos] != "end":
+                        raise ValueError("unclosed Algol for")
+                    pos += 1
+                    prefix = f"FOR {key} FROM" if any(re.search(r"\b" + key + r"\b", part) for part in body) else "FROM"
+                    body_text = "; ".join(body) or "SKIP"
+                    out.append(f"{prefix} {start} TO {stop} - 1 DO\n{pad(body_text)}\nOD")
+                    continue
+                m = re.fullmatch(r"(if|while)\s+(.+)", line)
+                if m:
+                    kind, cond = m.groups()
+                    cond = expr(cond)
+                    scopes.append({})
+                    body = block()
+                    scopes.pop()
+                    if kind == "if":
+                        text = f"IF {cond} THEN\n{pad(separator.join(body))}"
+                        if pos < len(source) and source[pos] == "else":
+                            pos += 1
+                            scopes.append({})
+                            other = block()
+                            scopes.pop()
+                            text += f"\nELSE\n{pad(separator.join(other))}"
+                        text += "\nFI"
+                    else:
+                        text = f"WHILE {cond} DO\n{pad(separator.join(body))}\nOD"
+                    if pos >= len(source) or source[pos] != "end":
+                        raise ValueError("unclosed Algol block")
+                    pos += 1
+                    out.append(text)
+                    continue
+                if line.startswith("return "):
+                    out.append(f"answer := {expr(line[7:])}; GO TO done")
+                else:
+                    left, right = line.split("=", 1)
+                    out.append(f"{expr(left.strip())} := {expr(right.strip())}")
+            return out
+        body = block()
+        if pos != len(source):
+            raise ValueError("unexpected Algol end")
+        lines.append(f"PROC e{index} = (INT n) INT: (\n  INT answer := 0;\n" +
+                     pad(";\n".join(body) + ";") + "\n  done: answer\n);")
+    lines.extend(["PROC printnat = (INT v) VOID: (",
+                  '  IF v >= 10 THEN printnat(v OVER 10) FI;',
+                  '  print(REPR (ABS "0" + v MOD 10))', ");",
+                  "STRING ns = argv(5);", "INT inputsize := 0;",
+                  'FOR i FROM LWB ns TO UPB ns DO inputsize := inputsize * 10 + ABS ns[i] - ABS "0" OD;',
+                  "INT result := 0;"])
+    for i, item in enumerate(algorithms):
+        lines.append(f'{"IF" if i == 0 else "ELIF"} argv(4) = "{item["id"]}" THEN result := e{i}(inputsize)')
+    lines.extend(["ELSE stop FI;", 'IF result < 0 THEN print("-"); result := -result FI;',
+                  "printnat(result); print(newline)", ""])
+    return "\n".join(lines)
+
+
+
+
+def render_prolog():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = [
+        ":- set_prolog_flag(unknown, error).",
+        "arr_new(K, N) :- Pages is max(1, (N+1023)//1024), functor(A, vec, Pages),",
+        "    forall(between(1, Pages, I), (functor(P, page, 1024),",
+        "      forall(between(1, 1024, J), nb_setarg(J, P, 0)), nb_setarg(I, A, P))), nb_setval(K, A).",
+        "arr_get(K, I, V) :- nb_getval(K, A), P is I//1024+1, J is I mod 1024+1, arg(P,A,Page), arg(J,Page,V).",
+        "arr_set(K, I, V) :- nb_getval(K, A), P is I//1024+1, J is I mod 1024+1, arg(P,A,Page), nb_setarg(J,Page,V).",
+        "loop(C, B) :- copy_term(C-B, C1-B1), (call(C1) -> call(B1), loop(C,B) ; true).",
+        ""]
+    def pad(s):
+        return "\n".join("  " + x for x in s.splitlines())
+    for item in algorithms:
+        scopes, serial = [{}], 0
+        source = [x.strip() for x in item["body"].splitlines() if x.strip()]
+        pos = 0
+        def fresh():
+            nonlocal serial
+            serial += 1
+            return f"T{serial}"
+        def declare(name, kind):
+            nonlocal serial
+            serial += 1
+            key = f"v_{item['id']}_{serial}"
+            scopes[-1][name] = (key, kind)
+            return key
+        def lookup(name):
+            for scope in reversed(scopes):
+                if name in scope:
+                    return scope[name]
+            raise ValueError("unknown Prolog variable " + name)
+        def expr_node(node):
+            if isinstance(node, ast.Constant) and isinstance(node.value, int):
+                return [], str(node.value)
+            if isinstance(node, ast.Name):
+                if node.id == "n":
+                    return [], "N"
+                key, kind = lookup(node.id)
+                if kind != "scalar":
+                    raise ValueError("expected scalar")
+                v = fresh()
+                return [f"nb_getval({key}, {v})"], v
+            if isinstance(node, ast.Subscript):
+                key, kind = lookup(node.value.id)
+                goals, index = expr_node(node.slice)
+                i, v = fresh(), fresh()
+                return goals + [f"{i} is {index}", f"arr_get({key}, {i}, {v})"], v
+            if isinstance(node, ast.BinOp):
+                ga, a = expr_node(node.left)
+                gb, b = expr_node(node.right)
+                op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*", ast.Mod:"mod"}.get(type(node.op))
+                if op:
+                    return ga + gb, f"({a} {op} {b})"
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+                ga, a = expr_node(node.args[0])
+                gb, b = expr_node(node.args[1])
+                return ga + gb, f"({a} // {b})"
+            raise ValueError("unsupported Prolog arithmetic " + ast.dump(node))
+        def expr(s):
+            return expr_node(parse_dsl_expression(s))
+        def condition(node):
+            if isinstance(node, ast.BoolOp):
+                parts = [condition(x) for x in node.values]
+                result = parts[-1]
+                for part in reversed(parts[:-1]):
+                    result = (f"(({part}) -> ({result}) ; fail)" if isinstance(node.op, ast.And)
+                              else f"(({part}) -> true ; ({result}))")
+                return result
+            if isinstance(node, ast.Compare) and len(node.ops) == 1:
+                ga, a = expr_node(node.left)
+                gb, b = expr_node(node.comparators[0])
+                op = {ast.Eq:"=:=", ast.NotEq:"=\\=", ast.Lt:"<", ast.LtE:"=<",
+                      ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+                if op:
+                    return "(" + ", ".join(ga + gb + [f"{a} {op} {b}"]) + ")"
+            raise ValueError("unsupported Prolog condition " + ast.dump(node))
+        def sequence(goals):
+            return ",\n".join(goals or ["true"])
+        def block():
+            nonlocal pos
+            out = []
+            while pos < len(source):
+                line = source[pos]
+                if line in ("end", "else"):
+                    break
+                pos += 1
+                m = re.fullmatch(r"(array|byte|let)\s+(\w+)\s+(.+)", line)
+                if m:
+                    kind, name, rest = m.groups()
+                    goals, value = expr(rest[1:].strip() if kind == "let" else rest)
+                    tmp = fresh()
+                    out.extend(goals + [f"{tmp} is {value}"])
+                    key = declare(name, "scalar" if kind == "let" else "array")
+                    out.append(f"nb_setval({key}, {tmp})" if kind == "let" else f"arr_new({key}, {tmp})")
+                    continue
+                m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+                if m:
+                    name, start, stop = m.groups()
+                    goals, value = expr(start)
+                    tmp = fresh()
+                    out.extend(goals + [f"{tmp} is {value}"])
+                    scopes.append({})
+                    key = declare(name, "scalar")
+                    out.append(f"nb_setval({key}, {tmp})")
+                    test_goals, test_value = expr(stop)
+                    t = fresh()
+                    test = sequence(test_goals + [f"nb_getval({key}, {t})", f"{t} < {test_value}"])
+                    body = block()
+                    u, v = fresh(), fresh()
+                    body.extend([f"nb_getval({key}, {u})", f"{v} is {u}+1", f"nb_setval({key}, {v})"])
+                    scopes.pop()
+                    if pos >= len(source) or source[pos] != "end":
+                        raise ValueError("unclosed Prolog for")
+                    pos += 1
+                    out.append(f"loop(({test}), (\n{pad(sequence(body))}\n))")
+                    continue
+                m = re.fullmatch(r"(if|while)\s+(.+)", line)
+                if m:
+                    kind, cond = m.groups()
+                    test = condition(parse_dsl_expression(cond))
+                    scopes.append({})
+                    body = block()
+                    scopes.pop()
+                    if kind == "if":
+                        other = []
+                        if pos < len(source) and source[pos] == "else":
+                            pos += 1
+                            scopes.append({})
+                            other = block()
+                            scopes.pop()
+                        out.append(f"(({test}) -> (\n{pad(sequence(body))}\n) ; (\n{pad(sequence(other))}\n))")
+                    else:
+                        out.append(f"loop(({test}), (\n{pad(sequence(body))}\n))")
+                    if pos >= len(source) or source[pos] != "end":
+                        raise ValueError("unclosed Prolog block")
+                    pos += 1
+                    continue
+                if line.startswith("return "):
+                    goals, value = expr(line[7:])
+                    tmp = fresh()
+                    out.extend(goals + [f"{tmp} is {value}", f"throw(result({tmp}))"])
+                else:
+                    left, right = line.split("=", 1)
+                    left = left.strip()
+                    goals, value = expr(right.strip())
+                    tmp = fresh()
+                    out.extend(goals + [f"{tmp} is {value}"])
+                    sub = re.fullmatch(r"(\w+)\[(.+)\]", left)
+                    if sub:
+                        key, _ = lookup(sub.group(1))
+                        goals, index = expr(sub.group(2))
+                        i = fresh()
+                        out.extend(goals + [f"{i} is {index}", f"arr_set({key}, {i}, {tmp})"])
+                    else:
+                        key, _ = lookup(left)
+                        out.append(f"nb_setval({key}, {tmp})")
+            return out
+        body = block()
+        if pos != len(source):
+            raise ValueError("unexpected Prolog end")
+        lines.extend([f"e_{item['id']}(N, R) :- catch((", pad(sequence(body + ["throw(missing_return)"])),
+                      "  ), result(R), true).", ""])
+    lines.extend(["main :- current_prolog_flag(argv, [Event, Size]), atom_number(Size, N),",
+                  "  dispatch(Event, N, R), format('~d~n', [R]).", ""])
+    for item in algorithms:
+        lines.append(f"dispatch('{item['id']}', N, R) :- !, e_{item['id']}(N, R).")
+    lines.extend(["dispatch(_, _, _) :- throw(unknown_event).", ""])
+    return "\n".join(lines)
+
+
+
+def rexx_expr(node, scopes):
+    def val(n):
+        return rexx_expr(n, scopes)
+    def lookup(name):
+        for scope in reversed(scopes):
+            if name in scope:
+                return scope[name]
+        raise ValueError("unknown REXX variable " + name)
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return "n" if node.id == "n" else lookup(node.id)[0]
+    if isinstance(node, ast.Subscript):
+        key, kind = lookup(node.value.id)
+        return f"value('{key.upper()}.' || ({val(node.slice)}))"
+    if isinstance(node, ast.BinOp):
+        a, b = val(node.left), val(node.right)
+        if isinstance(node.op, ast.Mod):
+            return f"modp({a}, {b})"
+        op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return f"({val(node.args[0])} % {val(node.args[1])})"
+    raise ValueError("unsupported REXX expression " + ast.dump(node))
+
+def render_rexx():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["numeric digits 18", "parse arg event n", "select"]
+    lines.extend(f"  when event = '{x['id']}' then answer = e_{x['id']}(n)" for x in algorithms)
+    lines.extend(["  otherwise exit 2", "end", "say answer", "exit 0", "",
+                  "modp: procedure", "  parse arg a, b", "  return ((a // b) + b) // b", ""])
+    for item in algorithms:
+        lines.extend([f"e_{item['id']}: procedure", "  parse arg n", "  numeric digits 18"])
+        scopes, blocks, serial, indent = [{}], [], 0, 1
+        def emit(s):
+            lines.append("  " * indent + s)
+        def expr(s):
+            return rexx_expr(parse_dsl_expression(s), scopes)
+        def fresh():
+            nonlocal serial
+            serial += 1
+            return f"v_{serial}"
+        def declare(name, kind):
+            key = fresh()
+            scopes[-1][name] = (key, kind)
+            return key
+        def lookup(name):
+            for scope in reversed(scopes):
+                if name in scope:
+                    return scope[name]
+            raise ValueError("unknown REXX assignment " + name)
+        def cond(node):
+            if isinstance(node, ast.BoolOp):
+                result = cond(node.values[0])
+                for part in node.values[1:]:
+                    emit(f"if {result} then do" if isinstance(node.op, ast.And) else f"if \\ {result} then do")
+                    result2 = cond(part)
+                    emit(f"{result} = {result2}")
+                    emit("end")
+                return result
+            if isinstance(node, ast.Compare) and len(node.ops) == 1:
+                op = {ast.Eq:"=", ast.NotEq:"\\=", ast.Lt:"<", ast.LtE:"<=",
+                      ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+                if op:
+                    key = fresh()
+                    emit(f"{key} = ({rexx_expr(node.left, scopes)} {op} {rexx_expr(node.comparators[0], scopes)})")
+                    return key
+            raise ValueError("unsupported REXX condition")
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                kind, key = blocks.pop()
+                if kind == "for":
+                    emit(f"{key} = {key} + 1")
+                scopes.pop()
+                indent -= 1
+                emit("end")
+                continue
+            if line == "else":
+                scopes.pop()
+                scopes.append({})
+                lines.append("  " * (indent - 1) + "end; else do")
+                continue
+            m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if m:
+                _, name, size = m.groups()
+                key = declare(name, "array")
+                emit(f"{key}. = 0")
+                continue
+            m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if m:
+                name, start, stop = m.groups()
+                start = expr(start)
+                scopes.append({})
+                key = declare(name, "scalar")
+                stop = expr(stop)
+                emit(f"{key} = {start}")
+                emit("do forever")
+                indent += 1
+                emit(f"if {key} >= {stop} then leave")
+                blocks.append(("for", key))
+                continue
+            m = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if m:
+                kind, condition = m.groups()
+                if kind == "while":
+                    emit("do forever")
+                    indent += 1
+                    result = cond(parse_dsl_expression(condition))
+                    emit(f"if \\ {result} then leave")
+                else:
+                    result = cond(parse_dsl_expression(condition))
+                    emit(f"if {result} then do")
+                    indent += 1
+                scopes.append({})
+                blocks.append((kind, None))
+                continue
+            if line.startswith("return "):
+                emit(f"return {expr(line[7:])}")
+            elif line.startswith("let "):
+                name, value = line[4:].split("=", 1)
+                value = expr(value.strip())
+                emit(f"{declare(name.strip(), 'scalar')} = {value}")
+            else:
+                left, right = line.split("=", 1)
+                left, right = left.strip(), expr(right.strip())
+                m = re.fullmatch(r"(\w+)\[(.+)\]", left)
+                if m:
+                    key, _ = lookup(m.group(1))
+                    emit(f"unused = value('{key.upper()}.' || ({expr(m.group(2))}), {right})")
+                else:
+                    emit(f"{lookup(left)[0]} = {right}")
+        if blocks:
+            raise ValueError("unclosed REXX block")
+        lines.extend(["  return", ""])
+    return "\n".join(lines)
+
+
+
+def render_cobol():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    declarations = ["01 event-name pic x(64).", "01 input-text pic x(32).",
+                    "01 input-n pic s9(18) comp-5.", "01 answer pic s9(18) comp-5.",
+                    "01 printable pic -(18)9."]
+    paragraphs = []
+    for number, item in enumerate(algorithms):
+        scopes, blocks, arrays, body = [{}], [], [], []
+        serial, indent = 0, 1
+        def fresh():
+            nonlocal serial
+            serial += 1
+            return f"v-{number}-{serial}"
+        def declare(name, kind):
+            key = fresh()
+            scopes[-1][name] = (key, kind)
+            return key
+        def lookup(name):
+            for scope in reversed(scopes):
+                if name in scope:
+                    return scope[name]
+            raise ValueError("unknown COBOL variable " + name)
+        def emit(s):
+            body.append("    " * indent + s)
+        def value(node):
+            if isinstance(node, ast.Constant) and isinstance(node.value, int):
+                return str(node.value)
+            if isinstance(node, ast.Name):
+                return "input-n" if node.id == "n" else lookup(node.id)[0]
+            if isinstance(node, ast.Subscript):
+                key, kind = lookup(node.value.id)
+                if kind != "array":
+                    raise ValueError("expected COBOL array")
+                return f"elem-{key} ({value(node.slice)} + 1)"
+            if isinstance(node, ast.BinOp):
+                a, b = value(node.left), value(node.right)
+                if isinstance(node.op, ast.Mod):
+                    return f"function mod ({a}, {b})"
+                op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*"}.get(type(node.op))
+                if op:
+                    return f"({a} {op} {b})"
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+                return f"function integer-part (({value(node.args[0])}) / ({value(node.args[1])}))"
+            raise ValueError("unsupported COBOL expression " + ast.dump(node))
+        def expr(s):
+            return value(parse_dsl_expression(s))
+        def condition(node):
+            if isinstance(node, ast.BoolOp):
+                result = condition(node.values[0])
+                for part in node.values[1:]:
+                    emit(f"if {result} = " + ("1" if isinstance(node.op, ast.And) else "0"))
+                    other = condition(part)
+                    emit(f"move {other} to {result}")
+                    emit("end-if")
+                return result
+            if isinstance(node, ast.Compare) and len(node.ops) == 1:
+                op = {ast.Eq:"=", ast.NotEq:"not =", ast.Lt:"<", ast.LtE:"<=",
+                      ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+                if op:
+                    key = fresh()
+                    declarations.append(f"01 {key} pic 9.")
+                    emit(f"if {value(node.left)} {op} {value(node.comparators[0])}")
+                    emit(f"    move 1 to {key}")
+                    emit(f"else move 0 to {key} end-if")
+                    return key
+            raise ValueError("unsupported COBOL condition")
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                kind, key = blocks.pop()
+                if kind == "for":
+                    emit(f"add 1 to {key}")
+                scopes.pop()
+                indent -= 1
+                emit("end-if" if kind == "if" else "end-perform")
+                continue
+            if line == "else":
+                scopes.pop()
+                scopes.append({})
+                body.append("    " * (indent - 1) + "else")
+                continue
+            m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if m:
+                _, name, size = m.groups()
+                size = expr(size)
+                key = declare(name, "array")
+                sizekey = fresh()
+                declarations.extend([f"01 {sizekey} pic s9(18) comp-5.",
+                    f"01 arr-{key} based.",
+                    f"   02 elem-{key} pic s9(18) comp-5 occurs 1 to 1000001 depending on {sizekey}."])
+                # The based group name is the scalar key used by cleanup.
+                arrays.append((key, sizekey))
+                emit(f"if address of arr-{key} not = null free arr-{key} end-if")
+                emit(f"compute {sizekey} = function max (1, {size})")
+                emit(f"if {sizekey} > 1000001 stop run returning 2 end-if")
+                emit(f"allocate arr-{key}")
+                emit(f"initialize arr-{key}")
+                continue
+            m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if m:
+                name, start, stop = m.groups()
+                start = expr(start)
+                scopes.append({})
+                key = declare(name, "scalar")
+                declarations.append(f"01 {key} pic s9(18) comp-5.")
+                stop = expr(stop)
+                emit(f"compute {key} = {start}")
+                emit("perform until 1 = 2")
+                indent += 1
+                emit(f"if {key} >= {stop} exit perform end-if")
+                blocks.append(("for", key))
+                continue
+            m = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if m:
+                kind, cond = m.groups()
+                if kind == "while":
+                    emit("perform until 1 = 2")
+                    indent += 1
+                    flag = condition(parse_dsl_expression(cond))
+                    emit(f"if {flag} = 0 exit perform end-if")
+                else:
+                    flag = condition(parse_dsl_expression(cond))
+                    emit(f"if {flag} = 1")
+                    indent += 1
+                scopes.append({})
+                blocks.append((kind, None))
+                continue
+            if line.startswith("return "):
+                emit(f"compute answer = {expr(line[7:])}")
+                emit(f"perform cleanup-{number}")
+                emit("exit paragraph")
+            elif line.startswith("let "):
+                name, val = line[4:].split("=", 1)
+                val = expr(val.strip())
+                key = declare(name.strip(), "scalar")
+                declarations.append(f"01 {key} pic s9(18) comp-5.")
+                emit(f"compute {key} = {val}")
+            else:
+                left, right = line.split("=", 1)
+                emit(f"compute {expr(left.strip())} = {expr(right.strip())}")
+        if blocks:
+            raise ValueError("unclosed COBOL block")
+        paragraphs.extend([f"event-{number}."])
+        paragraphs.extend(f"    set address of arr-{key} to null" for key, _ in arrays)
+        paragraphs.extend(body + ["    stop run returning 2.", f"cleanup-{number}."])
+        for key, _ in arrays:
+            paragraphs.extend([f"    if address of arr-{key} not = null",
+                               f"        free arr-{key}", f"        set address of arr-{key} to null",
+                               "    end-if"])
+        paragraphs.extend(["    .", ""])
+    lines = ["identification division.", "program-id. championship.",
+             "data division.", "working-storage section.", *declarations,
+             "procedure division.", "    accept event-name from argument-value",
+             "    accept input-text from argument-value",
+             "    compute input-n = function numval (input-text)", "    evaluate event-name"]
+    lines.extend(f'      when "{x["id"]}" perform event-{i}' for i, x in enumerate(algorithms))
+    lines.extend(["      when other stop run returning 2", "    end-evaluate",
+                  "    move answer to printable", "    display function trim (printable)",
+                  "    stop run.", "", *paragraphs, "end program championship.", ""])
+    return "\n".join(lines)
+
+
+
+def icon_expression(node, scopes):
+    def val(n):
+        return icon_expression(n, scopes)
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        if node.id == "n":
+            return "n"
+        for scope in reversed(scopes):
+            if node.id in scope:
+                return scope[node.id]
+        raise ValueError("unknown Icon variable " + node.id)
+    if isinstance(node, ast.Subscript):
+        return f"{val(node.value)}[({val(node.slice)}) + 1]"
+    if isinstance(node, ast.BinOp):
+        a, b = val(node.left), val(node.right)
+        if isinstance(node.op, ast.Mod):
+            return f"((({a} % {b}) + {b}) % {b})"
+        op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return f"({val(node.args[0])} / {val(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq:"=", ast.NotEq:"~=", ast.Lt:"<", ast.LtE:"<=",
+              ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+        if op:
+            return f"({val(node.left)} {op} {val(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        op = " & " if isinstance(node.op, ast.And) else " | "
+        return "(" + op.join(val(v) for v in node.values) + ")"
+    raise ValueError("unsupported Icon expression " + ast.dump(node))
+
+def render_icon():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = []
+    for item in algorithms:
+        scopes, blocks, locals_, body = [{}], [], [], []
+        serial, indent = 0, 1
+        def expr(s):
+            return icon_expression(parse_dsl_expression(s), scopes)
+        def declare(name):
+            nonlocal serial
+            serial += 1
+            key = f"v{serial}"
+            scopes[-1][name] = key
+            locals_.append(key)
+            return key
+        def emit(s):
+            body.append("  " * indent + s)
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                kind, key = blocks.pop()
+                if kind == "for":
+                    emit(f"{key} +:= 1")
+                scopes.pop()
+                indent -= 1
+                emit("}")
+                continue
+            if line == "else":
+                scopes.pop()
+                scopes.append({})
+                body.append("  " * (indent - 1) + "} else {")
+                continue
+            m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if m:
+                _, name, size = m.groups()
+                size = expr(size)
+                emit(f"{declare(name)} := list({size}, 0)")
+                continue
+            m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if m:
+                name, start, stop = m.groups()
+                start = expr(start)
+                scopes.append({})
+                key = declare(name)
+                emit(f"{key} := {start}")
+                emit(f"while {key} < {expr(stop)} do {{")
+                blocks.append(("for", key))
+                indent += 1
+                continue
+            m = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if m:
+                kind, condition = m.groups()
+                emit(f"{kind} {expr(condition)} then {{" if kind == "if" else
+                     f"while {expr(condition)} do {{")
+                scopes.append({})
+                blocks.append((kind, None))
+                indent += 1
+                continue
+            if line.startswith("return "):
+                emit(f"return {expr(line[7:])}")
+            elif line.startswith("let "):
+                name, val = line[4:].split("=", 1)
+                val = expr(val.strip())
+                emit(f"{declare(name.strip())} := {val}")
+            else:
+                left, right = line.split("=", 1)
+                emit(f"{expr(left.strip())} := {expr(right.strip())}")
+        if blocks:
+            raise ValueError("unclosed Icon block")
+        lines.append(f"procedure e_{item['id']}(n)")
+        if locals_:
+            lines.append("  local " + ", ".join(locals_))
+        lines.extend(body + ["end", ""])
+    lines.extend(["procedure main(args)", "  local n", "  n := integer(args[2])", "  case args[1] of {"])
+    lines.extend(f'    "{x["id"]}": write(e_{x["id"]}(n))' for x in algorithms)
+    lines.extend(['    default: stop("unknown event")', "  }", "end", ""])
+    return "\n".join(lines)
+
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell", "algol", "prolog", "rexx", "cobol", "icon"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1","algol":"championship_generated.a68","prolog":"championship_generated.pl","rexx":"championship_generated.rexx","cobol":"championship.cob","icon":"championship_generated.icn"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell")}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell"),"algol":render_algol,"prolog":render_prolog,"rexx":render_rexx,"cobol":render_cobol,"icon":render_icon}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
