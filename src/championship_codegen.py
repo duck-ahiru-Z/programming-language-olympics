@@ -1769,7 +1769,7 @@ def render_groovy():
     spec = json.loads(SPEC_PATH.read_text())
     if {x["id"] for x in algorithms} != set(spec["events"]):
         raise ValueError("DSL event identifiers differ from the event registry")
-    lines = ["import groovy.transform.CompileStatic", "@CompileStatic", "class Championship {"]
+    lines = ["package champgroovy", "import groovy.transform.CompileStatic", "@CompileStatic", "class Championship {"]
     for item in algorithms:
         lines.append(f"    static int e_{item['id']}(int n) {{")
         scopes, blocks, serial = [{}], [], 0
