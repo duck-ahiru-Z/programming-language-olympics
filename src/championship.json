@@ -1297,6 +1297,95 @@
           "--version"
         ]
       ]
+    },
+    "algol-genie": {
+      "run": [
+        "a68g",
+        "--script",
+        "build/championship_generated.a68"
+      ],
+      "versions": [
+        [
+          "a68g",
+          "--version"
+        ]
+      ]
+    },
+    "prolog-swi": {
+      "build": [
+        "swipl",
+        "-q",
+        "-t",
+        "halt",
+        "-s",
+        "build/championship_generated.pl"
+      ],
+      "run": [
+        "swipl",
+        "-q",
+        "-s",
+        "build/championship_generated.pl",
+        "-g",
+        "main",
+        "-t",
+        "halt",
+        "--"
+      ],
+      "versions": [
+        [
+          "swipl",
+          "--version"
+        ]
+      ]
+    },
+    "rexx-regina": {
+      "run": [
+        "regina",
+        "build/championship_generated.rexx"
+      ],
+      "versions": [
+        [
+          "regina",
+          "-v"
+        ]
+      ]
+    },
+    "cobol-gnu": {
+      "build": [
+        "cobc",
+        "-free",
+        "-x",
+        "-O2",
+        "build/championship.cob",
+        "-o",
+        "build/champ-cobol"
+      ],
+      "run": [
+        "./build/champ-cobol"
+      ],
+      "versions": [
+        [
+          "cobc",
+          "--version"
+        ]
+      ]
+    },
+    "icon-icont": {
+      "build": [
+        "icont",
+        "-o",
+        "build/champ-icon",
+        "build/championship_generated.icn"
+      ],
+      "run": [
+        "./build/champ-icon"
+      ],
+      "versions": [
+        [
+          "icont",
+          "-version"
+        ]
+      ]
     }
   }
 }
