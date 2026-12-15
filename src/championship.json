@@ -969,7 +969,7 @@
         "java",
         "-cp",
         "build:/usr/share/java/groovy-all.jar",
-        "Championship"
+        "champgroovy.Championship"
       ],
       "versions": [
         [
