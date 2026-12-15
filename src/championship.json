@@ -794,6 +794,46 @@
           "--version"
         ]
       ]
+    },
+    "r-rscript": {
+      "run": [
+        "Rscript",
+        "--vanilla",
+        "build/championship_generated.R"
+      ],
+      "versions": [
+        [
+          "Rscript",
+          "--version"
+        ]
+      ]
+    },
+    "lisp-sbcl": {
+      "run": [
+        "sbcl",
+        "--script",
+        "build/championship_generated.lisp"
+      ],
+      "versions": [
+        [
+          "sbcl",
+          "--version"
+        ]
+      ]
+    },
+    "lisp-clisp": {
+      "run": [
+        "clisp",
+        "-q",
+        "-q",
+        "build/championship_generated.lisp"
+      ],
+      "versions": [
+        [
+          "clisp",
+          "--version"
+        ]
+      ]
     }
   }
 }
