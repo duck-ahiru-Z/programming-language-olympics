@@ -1489,6 +1489,81 @@
           "version"
         ]
       ]
+    },
+    "basic-yabasic": {
+      "run": [
+        "yabasic",
+        "build/championship_generated.yab"
+      ],
+      "versions": [
+        [
+          "yabasic",
+          "-version"
+        ]
+      ]
+    },
+    "scheme-mit": {
+      "run": [
+        "bash",
+        "scripts/run-mit-scheme.sh"
+      ],
+      "versions": [
+        [
+          "mit-scheme",
+          "--version"
+        ]
+      ]
+    },
+    "objc-clang": {
+      "build": [
+        "bash",
+        "scripts/build-objc.sh"
+      ],
+      "run": [
+        "./build/champ-objc"
+      ],
+      "versions": [
+        [
+          "clang",
+          "--version"
+        ]
+      ]
+    },
+    "vb-dotnet": {
+      "build": [
+        "dotnet",
+        "build",
+        "src/champ-vb.vbproj",
+        "-c",
+        "Release",
+        "-o",
+        "build/champ-vb"
+      ],
+      "run": [
+        "dotnet",
+        "build/champ-vb/champ-vb.dll"
+      ],
+      "versions": [
+        [
+          "dotnet",
+          "--version"
+        ]
+      ]
+    },
+    "objc-gcc": {
+      "build": [
+        "bash",
+        "scripts/build-objc-gcc.sh"
+      ],
+      "run": [
+        "./build/champ-objc-gcc"
+      ],
+      "versions": [
+        [
+          "gcc",
+          "--version"
+        ]
+      ]
     }
   }
 }
