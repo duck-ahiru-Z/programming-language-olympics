@@ -1906,6 +1906,37 @@
           "--version"
         ]
       ]
+    },
+    "odin-odin": {
+      "build": [
+        "odin",
+        "build",
+        "build/championship_generated.odin",
+        "-file",
+        "-out:build/champ-odin",
+        "-o:speed"
+      ],
+      "run": [
+        "./build/champ-odin"
+      ],
+      "versions": [
+        [
+          "odin",
+          "version"
+        ]
+      ]
+    },
+    "janet-janet": {
+      "run": [
+        "janet-bin",
+        "build/championship_generated.janet"
+      ],
+      "versions": [
+        [
+          "janet-bin",
+          "-v"
+        ]
+      ]
     }
   }
 }
