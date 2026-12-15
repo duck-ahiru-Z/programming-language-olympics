@@ -1,0 +1,34 @@
+name: Functional compiler diagnostics
+on:
+  push:
+    branches: [debug/functional]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '8.0.408'
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ghc
+      - run: |
+          python3 src/championship_codegen.py --target haskell
+          python3 src/championship_codegen.py --target fsharp
+          ghc -O1 -outputdir build/champ-ghc build/Championship.hs -o build/champ-ghc-bin
+          dotnet build src/champ-fsharp.fsproj -c Release -o build/champ-fsharp --nologo
+      - run: |
+          python3 - <<'PY'
+          import json, subprocess
+          spec=json.load(open("src/championship.json"))
+          for command in [["./build/champ-ghc-bin"],["dotnet","build/champ-fsharp/champ-fsharp.dll"]]:
+              for event, sizes in spec["events"].items():
+                  for n in sizes:
+                      args=[event,str(n)]
+                      expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                      actual=subprocess.check_output([*command,*args])
+                      if expected!=actual: raise SystemExit(f"{command[0]} {args}: {actual!r} != {expected!r}")
+              print("PASS",command,flush=True)
+          PY
