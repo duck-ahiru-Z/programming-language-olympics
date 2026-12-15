@@ -1053,15 +1053,193 @@ def render_luajit():
     source = source.replace(division, "return math.floor(a/b)")
     return source.replace(output, 'io.write(string.format("%.0f", events[arg[1]](tonumber(arg[2]))), string.char(10))')
 
+
+def r_value(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return "n" if node.id == "n" else "v_" + node.id
+    if isinstance(node, ast.Subscript):
+        return f"v_{node.value.id}[({r_value(node.slice)}) + 1]"
+    if isinstance(node, ast.BinOp):
+        a, b = r_value(node.left), r_value(node.right)
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%%"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div" and len(node.args) == 2:
+        return f"({r_value(node.args[0])} %/% {r_value(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=",
+              ast.Gt: ">", ast.GtE: ">="}.get(type(node.ops[0]))
+        if op:
+            return f"({r_value(node.left)} {op} {r_value(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        op = " && " if isinstance(node.op, ast.And) else " || "
+        return "(" + op.join(r_value(v) for v in node.values) + ")"
+    raise ValueError("unsupported R expression: " + ast.dump(node))
+
+def render_r():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    expr = lambda text: r_value(parse_dsl_expression(text))
+    lines = []
+    for item in algorithms:
+        lines.append(f"e_{item['id']} <- function(n) {{")
+        indent, blocks = 1, []
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            pad = "    " * indent
+            if line == "end":
+                kind, var = blocks.pop()
+                if kind == "for":
+                    lines.append(pad + f"v_{var} <- v_{var} + 1")
+                indent -= 1
+                lines.append("    " * indent + "}")
+                continue
+            if line == "else":
+                lines.append("    " * (indent - 1) + "} else {")
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                lines.append(pad + f"v_{name} <- numeric({expr(size)})")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                lines.append(pad + f"v_{name} <- {expr(start)}")
+                lines.append(pad + f"while (v_{name} < {expr(stop)}) {{")
+                blocks.append(("for", name))
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + f"{keyword} ({expr(condition)}) {{")
+                blocks.append((keyword, None))
+                indent += 1
+                continue
+            if line.startswith("return "):
+                lines.append(pad + f"return({expr(line[7:])})")
+            else:
+                if line.startswith("let "):
+                    line = line[4:]
+                left, right = line.split("=", 1)
+                lines.append(pad + f"{expr(left.strip())} <- {expr(right.strip())}")
+        if blocks:
+            raise ValueError("unclosed R block: " + item["id"])
+        lines.extend(["}", ""])
+    lines.extend(["args <- commandArgs(trailingOnly=TRUE)", "n <- as.numeric(args[[2]])", "events <- list("])
+    lines.extend(f'    "{x["id"]}"=e_{x["id"]}' + ("," if i < len(algorithms)-1 else "")
+                 for i, x in enumerate(algorithms))
+    lines.extend([")", "answer <- events[[args[[1]]]](n)", 'cat(sprintf("%.0f", answer), "\\n", sep="")', ""])
+    return "\n".join(lines)
+
+def lisp_value(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return "n" if node.id == "n" else "v_" + node.id
+    if isinstance(node, ast.Subscript):
+        return f"(aref v_{node.value.id} {lisp_value(node.slice)})"
+    if isinstance(node, ast.BinOp):
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "mod"}.get(type(node.op))
+        if op:
+            return f"({op} {lisp_value(node.left)} {lisp_value(node.right)})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div" and len(node.args) == 2:
+        return f"(floor {lisp_value(node.args[0])} {lisp_value(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq: "=", ast.NotEq: "/=", ast.Lt: "<", ast.LtE: "<=",
+              ast.Gt: ">", ast.GtE: ">="}.get(type(node.ops[0]))
+        if op:
+            return f"({op} {lisp_value(node.left)} {lisp_value(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        op = "and" if isinstance(node.op, ast.And) else "or"
+        return f"({op} " + " ".join(lisp_value(v) for v in node.values) + ")"
+    raise ValueError("unsupported Lisp expression: " + ast.dump(node))
+
+def render_lisp():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    expr = lambda text: lisp_value(parse_dsl_expression(text))
+    lines = []
+    for item in algorithms:
+        body = [line.strip() for line in item["body"].splitlines() if line.strip()]
+        arrays, variables = set(), set()
+        for line in body:
+            match = re.match(r"(array|byte|let|for)\s+(\w+)", line)
+            if match:
+                (arrays if match.group(1) in ("array", "byte") else variables).add(match.group(2))
+        if arrays & variables or "n" in arrays | variables:
+            raise ValueError("Lisp name collision: " + item["id"])
+        lines.append(f"(defun e_{item['id']} (n)")
+        bindings = [f"(v_{x} 0)" for x in sorted(variables)] + [f"(v_{x} nil)" for x in sorted(arrays)]
+        lines.append("  (let (" + " ".join(bindings) + ")")
+        indent, blocks, serial = 2, [], 0
+        for line in body:
+            pad = "  " * indent
+            if line == "end":
+                block = blocks.pop()
+                indent -= 1
+                lines.append("  " * indent + ("))" if block == "if" else ")"))
+                continue
+            if line == "else":
+                lines.append("  " * (indent - 1) + ") (progn")
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                lines.append(pad + f"(setf v_{name} (make-array {expr(size)} :initial-element 0))")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                serial += 1
+                lines.append(pad + f"(loop for loop_{serial} from {expr(start)} below {expr(stop)} do")
+                indent += 1
+                lines.append("  " * indent + f"(setf v_{name} loop_{serial})")
+                blocks.append("for")
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + (f"(if {expr(condition)} (progn" if keyword == "if"
+                                    else f"(loop while {expr(condition)} do"))
+                blocks.append(keyword)
+                indent += 1
+                continue
+            if line.startswith("return "):
+                lines.append(pad + f"(return-from e_{item['id']} {expr(line[7:])})")
+            else:
+                if line.startswith("let "):
+                    line = line[4:]
+                left, right = line.split("=", 1)
+                lines.append(pad + f"(setf {expr(left.strip())} {expr(right.strip())})")
+        if blocks:
+            raise ValueError("unclosed Lisp block: " + item["id"])
+        lines.extend(["  ))", ""])
+    lines.extend(["(let* ((args #+sbcl (cdr sb-ext:*posix-argv*) #+clisp ext:*args*",
+                  "              #-(or sbcl clisp) (error \"unsupported Lisp\"))",
+                  "       (name (intern (string-upcase (concatenate 'string \"e_\" (first args)))))",
+                  "       (n (parse-integer (second args))))",
+                  "  (format t \"~D~%\" (funcall name n)))", ""])
+    return "\n".join(lines)
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
