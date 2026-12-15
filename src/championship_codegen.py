@@ -1231,15 +1231,320 @@ def render_lisp():
                   "  (format t \"~D~%\" (funcall name n)))", ""])
     return "\n".join(lines)
 
+
+def scheme_value(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return "n" if node.id == "n" else "v_" + node.id
+    if isinstance(node, ast.Subscript):
+        return f"(vector-ref v_{node.value.id} {scheme_value(node.slice)})"
+    if isinstance(node, ast.BinOp):
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "modulo"}.get(type(node.op))
+        if op:
+            return f"({op} {scheme_value(node.left)} {scheme_value(node.right)})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div" and len(node.args) == 2:
+        return f"(quotient {scheme_value(node.args[0])} {scheme_value(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq: "=", ast.NotEq: "not-equal", ast.Lt: "<", ast.LtE: "<=",
+              ast.Gt: ">", ast.GtE: ">="}.get(type(node.ops[0]))
+        if op:
+            a, b = scheme_value(node.left), scheme_value(node.comparators[0])
+            return f"(not (= {a} {b}))" if op == "not-equal" else f"({op} {a} {b})"
+    if isinstance(node, ast.BoolOp):
+        op = "and" if isinstance(node.op, ast.And) else "or"
+        return f"({op} " + " ".join(scheme_value(v) for v in node.values) + ")"
+    raise ValueError("unsupported Scheme expression: " + ast.dump(node))
+
+def render_scheme():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    expr = lambda text: scheme_value(parse_dsl_expression(text))
+    lines = []
+    for item in algorithms:
+        body = [line.strip() for line in item["body"].splitlines() if line.strip()]
+        arrays, variables = set(), set()
+        for line in body:
+            match = re.match(r"(array|byte|let|for)\s+(\w+)", line)
+            if match:
+                (arrays if match.group(1) in ("array", "byte") else variables).add(match.group(2))
+        if arrays & variables or "n" in arrays | variables:
+            raise ValueError("Scheme name collision: " + item["id"])
+        lines.append(f"(define (e_{item['id']} n)")
+        bindings = [f"(v_{x} 0)" for x in sorted(variables)] + [f"(v_{x} #f)" for x in sorted(arrays)]
+        lines.append("  (let (" + " ".join(bindings) + ")")
+        indent, blocks = 2, []
+        for line in body:
+            pad = "  " * indent
+            if line == "end":
+                kind, has_else = blocks.pop()
+                indent -= 1
+                close = "))" if kind == "if" and has_else else (") #f)" if kind == "if" else ")")
+                lines.append("  " * indent + close)
+                continue
+            if line == "else":
+                blocks[-1] = ("if", True)
+                lines.append("  " * (indent - 1) + ") (begin")
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                lines.append(pad + f"(set! v_{name} (make-vector {expr(size)} 0))")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                lines.append(pad + f"(do ((v_{name} {expr(start)} (+ v_{name} 1))) ((>= v_{name} {expr(stop)}))")
+                blocks.append(("for", False))
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + (f"(if {expr(condition)} (begin" if keyword == "if"
+                                    else f"(do () ((not {expr(condition)}))"))
+                blocks.append((keyword, False))
+                indent += 1
+                continue
+            if line.startswith("return "):
+                lines.append(pad + expr(line[7:]))
+            else:
+                if line.startswith("let "):
+                    line = line[4:]
+                left, right = line.split("=", 1)
+                left, right = left.strip(), expr(right.strip())
+                match = re.fullmatch(r"(\w+)\[(.+)\]", left)
+                if match:
+                    name, index = match.groups()
+                    lines.append(pad + f"(vector-set! v_{name} {expr(index)} {right})")
+                else:
+                    lines.append(pad + f"(set! v_{left} {right})")
+        if blocks:
+            raise ValueError("unclosed Scheme block: " + item["id"])
+        lines.extend(["  ))", ""])
+    lines.extend(["(define args (cdr (command-line)))", "(define n (string->number (cadr args)))",
+                  "(define answer (case (string->symbol (car args))"])
+    lines.extend(f"  (({x['id']}) (e_{x['id']} n))" for x in algorithms)
+    lines.extend(["  (else (error \"unknown event\"))))", "(display answer)", "(newline)", ""])
+    return "\n".join(lines)
+
+
+def clojure_value(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return "n" if node.id == "n" else "@v_" + node.id
+    if isinstance(node, ast.Subscript):
+        return f"(aget @v_{node.value.id} {clojure_value(node.slice)})"
+    if isinstance(node, ast.BinOp):
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "mod"}.get(type(node.op))
+        if op:
+            return f"({op} {clojure_value(node.left)} {clojure_value(node.right)})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div" and len(node.args) == 2:
+        return f"(quot {clojure_value(node.args[0])} {clojure_value(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq: "=", ast.NotEq: "not=", ast.Lt: "<", ast.LtE: "<=",
+              ast.Gt: ">", ast.GtE: ">="}.get(type(node.ops[0]))
+        if op:
+            return f"({op} {clojure_value(node.left)} {clojure_value(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        op = "and" if isinstance(node.op, ast.And) else "or"
+        return f"({op} " + " ".join(clojure_value(v) for v in node.values) + ")"
+    raise ValueError("unsupported Clojure expression: " + ast.dump(node))
+
+def render_clojure():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    expr = lambda text: clojure_value(parse_dsl_expression(text))
+    lines = []
+    for item in algorithms:
+        body = [line.strip() for line in item["body"].splitlines() if line.strip()]
+        arrays, variables = set(), set()
+        for line in body:
+            match = re.match(r"(array|byte|let|for)\s+(\w+)", line)
+            if match:
+                (arrays if match.group(1) in ("array", "byte") else variables).add(match.group(2))
+        if arrays & variables or "n" in arrays | variables:
+            raise ValueError("Clojure name collision: " + item["id"])
+        lines.append(f"(defn e_{item['id']} [n]")
+        bindings = [f"v_{x} (volatile! 0)" for x in sorted(variables)] + [
+            f"v_{x} (volatile! nil)" for x in sorted(arrays)]
+        lines.append("  (let [" + " ".join(bindings) + "]")
+        indent, blocks = 2, []
+        for line in body:
+            pad = "  " * indent
+            if line == "end":
+                kind, name, has_else = blocks.pop()
+                if kind == "for":
+                    lines.append(pad + f"(vswap! v_{name} inc)")
+                indent -= 1
+                close = "))" if kind == "if" and has_else else (") nil)" if kind == "if" else ")")
+                lines.append("  " * indent + close)
+                continue
+            if line == "else":
+                kind, name, _ = blocks[-1]
+                blocks[-1] = (kind, name, True)
+                lines.append("  " * (indent - 1) + ") (do")
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                lines.append(pad + f"(vreset! v_{name} (long-array {expr(size)}))")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                lines.append(pad + f"(vreset! v_{name} {expr(start)})")
+                lines.append(pad + f"(while (< @v_{name} {expr(stop)})")
+                blocks.append(("for", name, False))
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + (f"(if {expr(condition)} (do" if keyword == "if"
+                                    else f"(while {expr(condition)}"))
+                blocks.append((keyword, None, False))
+                indent += 1
+                continue
+            if line.startswith("return "):
+                lines.append(pad + expr(line[7:]))
+            else:
+                if line.startswith("let "):
+                    line = line[4:]
+                left, right = line.split("=", 1)
+                left, right = left.strip(), expr(right.strip())
+                match = re.fullmatch(r"(\w+)\[(.+)\]", left)
+                if match:
+                    name, index = match.groups()
+                    lines.append(pad + f"(aset-long @v_{name} {expr(index)} (long {right}))")
+                else:
+                    lines.append(pad + f"(vreset! v_{left} {right})")
+        if blocks:
+            raise ValueError("unclosed Clojure block: " + item["id"])
+        lines.extend(["  ))", ""])
+    lines.append("(def events {")
+    lines.extend(f'  "{x["id"]}" e_{x["id"]}' for x in algorithms)
+    lines.extend(["})", "(let [args *command-line-args* n (Long/parseLong (second args))]",
+                  "  (println ((get events (first args)) n)))", ""])
+    return "\n".join(lines)
+
+
+def native_expression(text, target, scopes):
+    def replace(match):
+        name = match.group(0)
+        for scope in reversed(scopes):
+            if name in scope:
+                return scope[name]
+        return name
+    text = re.sub(r"\b[A-Za-z_]\w*\b", replace, text)
+    operator = "~/" if target == "dart" else "/"
+    return simple_div_expression(text, lambda a, b: f"(({a}) {operator} ({b}))")
+
+def render_swift_dart(target):
+    if target not in ("swift", "dart"):
+        raise ValueError("unknown target")
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    swift = target == "swift"
+    lines = []
+    for item in algorithms:
+        lines.append(f"func e_{item['id']}(_ n: Int) -> Int {{" if swift
+                     else f"int e_{item['id']}(int n) {{")
+        scopes, blocks, serial, indent = [{}], [], 0, 1
+
+        def expr(value):
+            return native_expression(value, target, scopes)
+
+        def declare(name):
+            nonlocal serial
+            serial += 1
+            renamed = f"v_{name}_{serial}"
+            scopes[-1][name] = renamed
+            return renamed
+
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                if not blocks:
+                    raise ValueError("unmatched end: " + item["id"])
+                blocks.pop()
+                scopes.pop()
+                indent -= 1
+                lines.append("    " * indent + "}")
+                continue
+            if line == "else":
+                scopes.pop()
+                scopes.append({})
+                lines.append("    " * (indent - 1) + "} else {")
+                continue
+            pad = "    " * indent
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                size = expr(size)
+                var = declare(name)
+                lines.append(pad + (f"var {var} = Array(repeating: 0, count: {size})" if swift
+                                    else f"final {var} = List<int>.filled({size}, 0);"))
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                start, stop = expr(start), expr(stop)
+                scopes.append({})
+                var = declare(name)
+                lines.append(pad + (f"for {var} in stride(from: {start}, to: {stop}, by: 1) {{" if swift
+                                    else f"for (var {var} = {start}; {var} < {stop}; {var}++) {{"))
+                blocks.append("for")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + f"{keyword} ({expr(condition)}) {{")
+                scopes.append({})
+                blocks.append(keyword)
+                indent += 1
+                continue
+            if line.startswith("let "):
+                name, value = line[4:].split("=", 1)
+                value = expr(value.strip())
+                lines.append(pad + f"var {declare(name.strip())} = {value}" + ("" if swift else ";"))
+            else:
+                lines.append(pad + expr(line) + ("" if swift else ";"))
+        if blocks:
+            raise ValueError("unclosed block: " + item["id"])
+        lines.extend(["}", ""])
+    if swift:
+        lines.extend(["let args = CommandLine.arguments", "let n = Int(args[2])!",
+                      "let result: Int", "switch args[1] {"])
+        lines.extend(f'case "{x["id"]}": result = e_{x["id"]}(n)' for x in algorithms)
+        lines.extend(['default: fatalError("unknown event")', "}", "print(result)", ""])
+    else:
+        lines.extend(["void main(List<String> args) {", "    final n = int.parse(args[1]);",
+                      "    int result;", "    switch (args[0]) {"])
+        lines.extend(f'        case "{x["id"]}": result = e_{x["id"]}(n); break;' for x in algorithms)
+        lines.extend(["        default: throw ArgumentError('unknown event');", "    }",
+                      "    print(result);", "}", ""])
+    return "\n".join(lines)
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart")}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
