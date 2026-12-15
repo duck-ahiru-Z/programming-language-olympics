@@ -2,6 +2,7 @@ name: New language diagnostics
 on:
   push:
     branches: [debug/new-languages-audit]
+    paths: [src/extra_codegen.py, .github/workflows/new-language-diagnostics.yml]
 permissions:
   contents: read
 jobs:

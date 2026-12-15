@@ -2,6 +2,7 @@ name: Squirrel diagnostics
 on:
   push:
     branches: [debug/new-languages-audit]
+    paths: [src/squirrel_codegen.py, .github/workflows/squirrel-diagnostics.yml]
 permissions:
   contents: read
 jobs:
@@ -10,11 +11,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Install Squirrel
+      - name: Build Squirrel
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y squirrel3
-          command -v squirrel
+          git clone --depth 1 --branch v3.2 https://github.com/albertodemichelis/squirrel.git "$RUNNER_TEMP/squirrel-src"
+          cmake -S "$RUNNER_TEMP/squirrel-src" -B "$RUNNER_TEMP/squirrel-build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/squirrel-build" -j 2
+          cp "$(find "$RUNNER_TEMP/squirrel-build" -type f -name sq | head -1)" "$RUNNER_TEMP/squirrel"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Generate and check all cases
         run: |
           python3 src/squirrel_codegen.py build/championship.nut
