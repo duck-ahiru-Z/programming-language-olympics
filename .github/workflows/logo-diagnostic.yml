@@ -13,12 +13,12 @@ jobs:
       - name: Install Berkeley Logo on CI
         run: |
           sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
-          sudo apt-get install --no-install-recommends -y ucblogo
+          sudo apt-get install --no-install-recommends -y ucblogo xvfb xauth
           command -v ucblogo
       - name: Generate and compare
         run: |
           python3 src/logo_codegen.py build/championship.logo
-          python3 - <<'PY'
+          xvfb-run -a python3 - <<'PY'
           import json, subprocess
           for event, sizes in json.load(open("src/championship.json"))["events"].items():
               for n in sizes:
