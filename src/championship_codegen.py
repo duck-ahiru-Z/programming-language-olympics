@@ -4464,7 +4464,6 @@ def render_modula():
         raise ValueError("Modula-2 event identifiers differ")
     expr=lambda s:modula_value(parse_dsl_expression(s))
     lines=["MODULE Championship;",
-           "TYPE Vec = ARRAY [0..1000001] OF INTEGER;",
            "FROM Args IMPORT GetArg;",
            "FROM InOut IMPORT WriteInt, WriteLn;",
 
@@ -4481,7 +4480,7 @@ def render_modula():
            "  RETURN i > HIGH(b)",
            "END Equal;",""]
     array_names=sorted({m.group(1) for item in algorithms for line in item["body"].splitlines() if (m:=re.match(r"\s*(?:array|byte)\s+(\w+)",line))})
-    lines.insert(2,"VAR "+", ".join("A"+modula_name(n) for n in array_names)+": Vec;")
+    lines[4:4]=["TYPE Vec = ARRAY [0..1000001] OF INTEGER;", "VAR "+", ".join("A"+modula_name(n) for n in array_names)+": Vec;"]
     names=["E"+x["id"].replace("_","X") for x in algorithms]
     if len(set(names))!=len(names):raise ValueError("Modula-2 procedure collision")
     for item,proc in zip(algorithms,names):
