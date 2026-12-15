@@ -4516,15 +4516,92 @@ def render_v():
 
 
 
+def fennel_value(node):
+    if isinstance(node,ast.Constant) and isinstance(node.value,int):return str(node.value)
+    if isinstance(node,ast.Name):return "n" if node.id=="n" else "v_"+node.id
+    if isinstance(node,ast.Subscript):return f"(. v_{node.value.id} {fennel_value(node.slice)})"
+    if isinstance(node,ast.BinOp):
+        op={ast.Add:"+",ast.Sub:"-",ast.Mult:"*",ast.Mod:"%"}.get(type(node.op))
+        if op:return f"({op} {fennel_value(node.left)} {fennel_value(node.right)})"
+    if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id=="div":
+        return f"(math.floor (/ {fennel_value(node.args[0])} {fennel_value(node.args[1])}))"
+    if isinstance(node,ast.Compare) and len(node.ops)==1:
+        op={ast.Eq:"=",ast.NotEq:"~=",ast.Lt:"<",ast.LtE:"<=",ast.Gt:">",ast.GtE:">="}.get(type(node.ops[0]))
+        if op:return f"({op} {fennel_value(node.left)} {fennel_value(node.comparators[0])})"
+    if isinstance(node,ast.BoolOp):
+        op="and" if isinstance(node.op,ast.And) else "or"
+        return "("+op+" "+" ".join(fennel_value(x) for x in node.values)+")"
+    raise ValueError("unsupported Fennel expression: "+ast.dump(node))
+
+
+def render_fennel():
+    algorithms=json.loads(DSL_PATH.read_text())
+    spec=json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms}!=set(spec["events"]):raise ValueError("Fennel event identifiers differ")
+    expr=lambda s:fennel_value(parse_dsl_expression(s))
+    lines=[]
+    for item in algorithms:
+        body=[l.strip() for l in item["body"].splitlines() if l.strip()]
+        arrays,variables=set(),set()
+        for line in body:
+            m=re.match(r"(array|byte|let|for)\\s+(\\w+)",line)
+            if m:(arrays if m.group(1) in ("array","byte") else variables).add(m.group(2))
+        if arrays&variables or "n" in arrays|variables:raise ValueError("Fennel name collision")
+        lines.append(f"(fn e_{item['id']} [n]")
+        lines.append("  (let [(ok result) (pcall (fn []")
+        for name in sorted(variables):lines.append(f"    (var v_{name} 0)")
+        for name in sorted(arrays):lines.append(f"    (var v_{name} {{}})")
+        depth,blocks=2,[]
+        for line in body:
+            pad="  "*depth
+            if line=="end":
+                kind,name=blocks.pop()
+                if kind=="for":lines.append(pad+f"(set v_{name} (+ v_{name} 1))")
+                depth-=1;lines.append("  "*depth+"))");continue
+            if line=="else":
+                lines.append("  "*(depth-1)+") (do");continue
+            m=re.fullmatch(r"(array|byte)\\s+(\\w+)\\s+(.+)",line)
+            if m:
+                _,name,size=m.groups()
+                lines.append(pad+f"(set v_{name} {{}})")
+                lines.append(pad+f"(for [idx 0 (- {expr(size)} 1)] (tset v_{name} idx 0))");continue
+            m=re.fullmatch(r"for\\s+(\\w+)\\s+(.+?)\\s*;\\s*(.+)",line)
+            if m:
+                name,start,stop=m.groups()
+                lines.append(pad+f"(set v_{name} {expr(start)})")
+                lines.append(pad+f"(while (< v_{name} {expr(stop)}) (do")
+                blocks.append(("for",name));depth+=1;continue
+            m=re.fullmatch(r"(if|while)\\s+(.+)",line)
+            if m:
+                kind,test=m.groups()
+                lines.append(pad+(f"(if {expr(test)} (do" if kind=="if" else f"(while {expr(test)} (do"))
+                blocks.append((kind,None));depth+=1;continue
+            if line.startswith("return "):
+                lines.append(pad+f"(error [{expr(line[7:])}] 0)");continue
+            if line.startswith("let "):line=line[4:]
+            a,b=line.split("=",1)
+            sub=re.fullmatch(r"(\\w+)\\[(.+)\\]",a.strip())
+            if sub:
+                name,index=sub.groups()
+                lines.append(pad+f"(tset v_{name} {expr(index)} {expr(b.strip())})")
+            else:lines.append(pad+f"(set {expr(a.strip())} {expr(b.strip())})")
+        if blocks:raise ValueError("unclosed Fennel block")
+        # Close the two forms opened for each conditional and loop.
+        lines.extend(["    nil)))]","    (if ok result (if (= (type result) \"table\") (. result 1) (error result))))))",""])
+    lines.append("(local events {"+" ".join(f":{x['id']} e_{x['id']}" for x in algorithms)+"})")
+    lines.extend(["(print ((. events (. arg 1)) (tonumber (. arg 2))))",""])
+    return "\\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "bash", "v", "chicken", "typescript", "coffee", "emacs-lisp", "postscript", "vb", "basic", "mit-scheme", "objc", "sml", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell", "algol", "prolog", "rexx", "cobol", "icon"), default="python")
+    parser.add_argument("--target", choices=("python", "fennel", "bash", "v", "chicken", "typescript", "coffee", "emacs-lisp", "postscript", "vb", "basic", "mit-scheme", "objc", "sml", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell", "algol", "prolog", "rexx", "cobol", "icon"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","bash":"championship_bash.sh","v":"championship_generated.v","chicken":"championship_generated.chicken.scm","sml":"championship_generated.sml","vb":"championship_generated.vb","postscript":"championship_generated.ps","coffee":"championship_generated.coffee","typescript":"championship_typescript.ts","emacs-lisp":"championship_generated.el","basic":"championship_generated.yab","mit-scheme":"championship_generated.mit.scm","objc":"championship_generated_objc.m","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1","algol":"championship_generated.a68","prolog":"championship_generated.pl","rexx":"championship_generated.rexx","cobol":"championship.cob","icon":"championship_generated.icn"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","fennel":"championship_generated.fnl","bash":"championship_bash.sh","v":"championship_generated.v","chicken":"championship_generated.chicken.scm","sml":"championship_generated.sml","vb":"championship_generated.vb","postscript":"championship_generated.ps","coffee":"championship_generated.coffee","typescript":"championship_typescript.ts","emacs-lisp":"championship_generated.el","basic":"championship_generated.yab","mit-scheme":"championship_generated.mit.scm","objc":"championship_generated_objc.m","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1","algol":"championship_generated.a68","prolog":"championship_generated.pl","rexx":"championship_generated.rexx","cobol":"championship.cob","icon":"championship_generated.icn"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"bash":render_bash,"v":render_v,"chicken":render_chicken,"sml":render_sml,"vb":render_vb,"postscript":render_postscript,"coffee":render_coffee,"typescript":render_typescript,"emacs-lisp":render_emacs_lisp,"basic":render_basic,"mit-scheme":render_mit_scheme,"objc":render_objc,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell"),"algol":render_algol,"prolog":render_prolog,"rexx":render_rexx,"cobol":render_cobol,"icon":render_icon}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"fennel":render_fennel,"bash":render_bash,"v":render_v,"chicken":render_chicken,"sml":render_sml,"vb":render_vb,"postscript":render_postscript,"coffee":render_coffee,"typescript":render_typescript,"emacs-lisp":render_emacs_lisp,"basic":render_basic,"mit-scheme":render_mit_scheme,"objc":render_objc,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell"),"algol":render_algol,"prolog":render_prolog,"rexx":render_rexx,"cobol":render_cobol,"icon":render_icon}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
