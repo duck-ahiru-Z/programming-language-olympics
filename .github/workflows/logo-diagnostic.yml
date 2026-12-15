@@ -10,15 +10,22 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Install Berkeley Logo on CI
+      - name: Build headless Berkeley Logo
         run: |
           sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
-          sudo apt-get install --no-install-recommends -y ucblogo xvfb xauth
-          command -v ucblogo
+          sudo apt-get install --no-install-recommends -y autoconf automake autoconf-archive libtool
+          git clone https://github.com/jrincayc/ucblogo-code.git "$RUNNER_TEMP/logo-src"
+          git -C "$RUNNER_TEMP/logo-src" checkout 003cc461d29195cf6b529d4a68e34ee171c25830
+          cd "$RUNNER_TEMP/logo-src"
+          autoreconf -fi
+          ./configure --disable-wx --disable-docs --prefix="$RUNNER_TEMP/logo"
+          make -j 2
+          make install
+          echo "$RUNNER_TEMP/logo/bin" >> "$GITHUB_PATH"
       - name: Generate and compare
         run: |
           python3 src/logo_codegen.py build/championship.logo
-          xvfb-run -a python3 - <<'PY'
+          python3 - <<'PY'
           import json, subprocess
           for event, sizes in json.load(open("src/championship.json"))["events"].items():
               for n in sizes:
