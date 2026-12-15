@@ -1,0 +1,27 @@
+name: Emacs Lisp diagnostics
+on:
+  push:
+    branches: [debug/emacs-lisp]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y emacs-nox
+      - run: python3 src/championship_codegen.py --target emacs-lisp
+      - run: |
+          python3 - <<'PY'
+          import json, subprocess
+          spec=json.load(open("src/championship.json"))
+          for event,sizes in spec["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  p=subprocess.run(["emacs","--batch","-Q","-l","build/championship_generated.el","--",*args],capture_output=True,timeout=120)
+                  if p.returncode or p.stdout != expected:
+                      raise SystemExit(f"{args}: stdout={p.stdout[-1000:]!r}, stderr={p.stderr[-3000:]!r}, expected={expected!r}")
+          print("PASS Emacs Lisp",flush=True)
+          PY
