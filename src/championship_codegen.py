@@ -3183,7 +3183,9 @@ def render_algol():
                     if pos >= len(source) or source[pos] != "end":
                         raise ValueError("unclosed Algol for")
                     pos += 1
-                    out.append(f"FOR {key} FROM {start} TO {stop} - 1 DO\n{pad(';\n'.join(body))}\nOD")
+                    prefix = f"FOR {key} FROM" if any(re.search(r"\b" + key + r"\b", part) for part in body) else "FROM"
+                    body_text = "; ".join(body) or "SKIP"
+                    out.append(f"{prefix} {start} TO {stop} - 1 DO\n{pad(body_text)}\nOD")
                     continue
                 m = re.fullmatch(r"(if|while)\s+(.+)", line)
                 if m:
