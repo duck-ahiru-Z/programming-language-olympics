@@ -102,9 +102,9 @@ def ranking_review(hashes, championship):
         if not championship: reasons.append('not_formal_championship')
         if len(vectors.get(event,{}))<2: reasons.append('independent_oracle_insufficient')
         reviewed=policy.get('reviewed_events',{}).get(event,{})
-        if not policy.get('approved',False) or not all(
-            hashes.get(path) and reviewed.get(path)==hashes[path] for path in REVIEW_FILES
-        ): reasons.append('oracle_review_not_approved_for_sources')
+        required_hashes={path:digest for path,digest in hashes.items() if path!='src/ranking_policy.json'}
+        if policy.get('approved') is not True or not all(path in required_hashes for path in REVIEW_FILES) or reviewed!=required_hashes:
+            reasons.append('oracle_review_not_approved_for_sources')
         result[event]=reasons
     return result
 
