@@ -1,0 +1,29 @@
+name: CoffeeScript diagnostics
+on:
+  push:
+    branches: [debug/coffeescript]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y coffeescript nodejs
+      - run: |
+          python3 src/championship_codegen.py --target coffee
+          coffee --compile --output build build/championship_generated.coffee
+      - run: |
+          python3 - <<'PY'
+          import json, subprocess
+          spec=json.load(open("src/championship.json"))
+          for event,sizes in spec["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  p=subprocess.run(["node","build/championship_generated.js",*args],capture_output=True,timeout=120)
+                  if p.returncode or p.stdout != expected:
+                      raise SystemExit(f"{args}: stdout={p.stdout[-1000:]!r}, stderr={p.stderr[-2000:]!r}, expected={expected!r}")
+          print("PASS CoffeeScript",flush=True)
+          PY
