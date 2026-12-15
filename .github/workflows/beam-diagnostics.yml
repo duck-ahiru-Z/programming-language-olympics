@@ -1,0 +1,35 @@
+name: BEAM diagnostics
+on:
+  push:
+    branches: [debug/beam]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          otp-version: '27.3'
+          elixir-version: '1.18.3'
+      - run: |
+          python3 src/championship_codegen.py --target erlang
+          python3 src/championship_codegen.py --target elixir
+          erlc -o build build/championship.erl
+          elixirc -o build build/championship_generated.ex
+      - run: |
+          python3 - <<'PY'
+          import json, subprocess
+          spec=json.load(open("src/championship.json"))
+          for name in ("erlang-otp","elixir-beam"):
+              command=spec["languages"][name]["run"]
+              for event,sizes in spec["events"].items():
+                  for n in sizes:
+                      args=[event,str(n)]
+                      expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                      actual=subprocess.check_output([*command,*args])
+                      if actual != expected: raise SystemExit(f"{name} {args}: {actual!r} != {expected!r}")
+              print("PASS",name,flush=True)
+          PY
