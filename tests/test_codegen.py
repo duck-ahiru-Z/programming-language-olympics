@@ -20,6 +20,27 @@ class CodegenTests(unittest.TestCase):
         outputs = [ast.literal_eval(value) for value in mappings[0].values]
         self.assertEqual(len(outputs), len(set(outputs)), "Generated files must not overwrite each other")
 
+    def test_championship_generates_every_target(self):
+        tree = ast.parse((ROOT / "src/championship_codegen.py").read_text())
+        choices = next(
+            node.value for node in ast.walk(tree)
+            if isinstance(node, ast.keyword) and node.arg == "choices"
+            and isinstance(node.value, ast.Tuple)
+        )
+        expected = set(ast.literal_eval(choices))
+        for path in ("championship.py", "scripts/check-championship.py"):
+            with self.subTest(path=path):
+                source = ast.parse((ROOT / path).read_text())
+                targets = set()
+                for node in ast.walk(source):
+                    if isinstance(node, (ast.For, ast.comprehension)):
+                        if isinstance(node.target, ast.Name) and node.target.id == "target":
+                            if isinstance(node.iter, ast.Tuple):
+                                targets.update(ast.literal_eval(node.iter))
+                if path.startswith("scripts/"):
+                    targets.add("python")  # The checker generates the default target separately.
+                self.assertEqual(expected, targets)
+
     def test_manifest_matches_registered_participants_and_events(self):
         spec = json.loads((ROOT / "src/championship.json").read_text())
         manifest = json.loads((ROOT / "src/championship_manifest.json").read_text())
