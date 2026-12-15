@@ -31,3 +31,5 @@ jobs:
                       raise SystemExit(f"{args}: stdout={p.stdout[-1000:]!r}, stderr={p.stderr[-2000:]!r}, expected={expected!r}")
           print("PASS V",flush=True)
           PY
+
+# Run diagnostics after workflow registration.
