@@ -14,7 +14,7 @@ jobs:
         run: |
           git clone --depth 1 --branch v0.8.0 https://github.com/quickjs-ng/quickjs.git "$RUNNER_TEMP/quickjs"
           cmake -S "$RUNNER_TEMP/quickjs" -B "$RUNNER_TEMP/qjs-build" -DCMAKE_BUILD_TYPE=Release
-          cmake --build "$RUNNER_TEMP/qjs-build" --target qjs -j 2
+          cmake --build "$RUNNER_TEMP/qjs-build" -j 2
           curl --fail --location --retry 3 https://github.com/denoland/deno/releases/download/v2.2.7/deno-x86_64-unknown-linux-gnu.zip -o "$RUNNER_TEMP/deno.zip"
           unzip -q "$RUNNER_TEMP/deno.zip" -d "$RUNNER_TEMP"
       - name: Check both runtimes
