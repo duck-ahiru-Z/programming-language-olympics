@@ -571,6 +571,54 @@
           "--version"
         ]
       ]
+    },
+    "kotlin-jvm": {
+      "build": [
+        "kotlinc",
+        "build/championship_generated.kt",
+        "-include-runtime",
+        "-d",
+        "build/champ-kotlin.jar"
+      ],
+      "run": [
+        "java",
+        "-Xmx512m",
+        "-XX:ActiveProcessorCount=1",
+        "-jar",
+        "build/champ-kotlin.jar"
+      ],
+      "versions": [
+        [
+          "kotlinc",
+          "-version"
+        ],
+        [
+          "java",
+          "-version"
+        ]
+      ]
+    },
+    "csharp-mono": {
+      "build": [
+        "mcs",
+        "-optimize+",
+        "-out:build/champ-csharp.exe",
+        "build/championship_generated.cs"
+      ],
+      "run": [
+        "mono",
+        "build/champ-csharp.exe"
+      ],
+      "versions": [
+        [
+          "mcs",
+          "--version"
+        ],
+        [
+          "mono",
+          "--version"
+        ]
+      ]
     }
   }
 }
