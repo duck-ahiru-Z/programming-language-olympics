@@ -2965,15 +2965,144 @@ def render_crystal():
     return "\n".join(lines)
 
 
+
+def extra_expr(node, scopes, target):
+    def val(n):
+        return extra_expr(n, scopes, target)
+    def lookup(name):
+        for scope in reversed(scopes):
+            if name in scope:
+                return scope[name]
+        raise ValueError("unknown variable: " + name)
+    ps = target == "powershell"
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return ("$n" if ps else "$n") if node.id == "n" else lookup(node.id)[0]
+    if isinstance(node, ast.Subscript):
+        key, kind = lookup(node.value.id)
+        if kind != "array":
+            raise ValueError("expected array")
+        return f"{key}[({val(node.slice)})]"
+    if isinstance(node, ast.BinOp):
+        op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*", ast.Mod:"%"}.get(type(node.op))
+        if op:
+            return f"({val(node.left)} {op} {val(node.right)})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        a, b = val(node.args[0]), val(node.args[1])
+        return (f"([long][math]::Truncate(([double]({a})) / ([double]({b}))))" if ps
+                else f"({a} div {b})")
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        ops = ({ast.Eq:"-eq", ast.NotEq:"-ne", ast.Lt:"-lt", ast.LtE:"-le",
+                ast.Gt:"-gt", ast.GtE:"-ge"} if ps else
+               {ast.Eq:"==", ast.NotEq:"!=", ast.Lt:"<", ast.LtE:"<=",
+                ast.Gt:">", ast.GtE:">="})
+        op = ops.get(type(node.ops[0]))
+        if op:
+            return f"({val(node.left)} {op} {val(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        op = ((" -and " if isinstance(node.op, ast.And) else " -or ") if ps else
+              (" && " if isinstance(node.op, ast.And) else " || "))
+        return "(" + op.join(val(v) for v in node.values) + ")"
+    raise ValueError("unsupported expression: " + ast.dump(node))
+
+def render_extra(target):
+    ps = target == "powershell"
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = (["param([string]$eventName, [long]$n)", "$ErrorActionPreference = 'Stop'"] if ps else [])
+    for item in algorithms:
+        lines.append(f"function e_{item['id']} {{" if ps else f"sub e_{item['id']}(Int $n --> Int) {{")
+        if ps:
+            lines.append("    param([long]$n)")
+        scopes, blocks, serial, indent = [{}], [], 0, 1
+        def expr(s):
+            return extra_expr(parse_dsl_expression(s), scopes, target)
+        def declare(name, kind):
+            nonlocal serial
+            serial += 1
+            key = (("$" if ps or kind == "scalar" else "@") + f"v_{name}_{serial}")
+            scopes[-1][name] = (key, kind)
+            return key
+        def emit(s):
+            lines.append("    " * indent + s)
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                blocks.pop()
+                scopes.pop()
+                indent -= 1
+                emit("}")
+                continue
+            if line == "else":
+                scopes.pop()
+                scopes.append({})
+                lines.append("    " * (indent - 1) + "} else {")
+                continue
+            m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if m:
+                _, name, size = m.groups()
+                size = expr(size)
+                key = declare(name, "array")
+                emit(f"{key} = [long[]]::new([int]({size}))" if ps else f"my {key} = 0 xx ({size});")
+                continue
+            m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if m:
+                name, start, stop = m.groups()
+                start = expr(start)
+                scopes.append({})
+                key = declare(name, "scalar")
+                stop = expr(stop)
+                emit(f"for ({key} = {start}; {key} -lt {stop}; {key}++) {{" if ps else
+                     f"loop (my {key} = {start}; {key} < {stop}; {key}++) {{")
+                blocks.append("for")
+                indent += 1
+                continue
+            m = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if m:
+                kind, condition = m.groups()
+                emit(f"{kind} ({expr(condition)}) {{")
+                scopes.append({})
+                blocks.append(kind)
+                indent += 1
+                continue
+            if line.startswith("return "):
+                emit(f"return [long]({expr(line[7:])})" if ps else f"return {expr(line[7:])};")
+            elif line.startswith("let "):
+                name, value = line[4:].split("=", 1)
+                value = expr(value.strip())
+                key = declare(name.strip(), "scalar")
+                emit(f"{key} = {value}" if ps else f"my {key} = {value};")
+            else:
+                left, right = line.split("=", 1)
+                emit(f"{expr(left.strip())} = {expr(right.strip())}" + ("" if ps else ";"))
+        if blocks:
+            raise ValueError("unclosed block: " + item["id"])
+        lines.extend(["}", ""])
+    if ps:
+        lines.append("$result = switch ($eventName) {")
+        lines.extend(f"    '{x['id']}' {{ e_{x['id']} $n; break }}" for x in algorithms)
+        lines.extend(["    default { throw 'unknown event' }", "}", "Write-Output $result", ""])
+    else:
+        lines.extend(["my $n = @*ARGS[1].Int;", "given @*ARGS[0] {"])
+        lines.extend(f"    when '{x['id']}' {{ say e_{x['id']}($n) }}" for x in algorithms)
+        lines.extend(['    default { die "unknown event" }', "}", ""])
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell")}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
