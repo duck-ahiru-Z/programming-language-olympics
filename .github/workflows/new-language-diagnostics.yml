@@ -60,11 +60,13 @@ jobs:
           esac
       - name: Generate and compile
         run: |
-          python3 src/extra_codegen.py "$LANGUAGE" "build/championship.$LANGUAGE"
+          extension="$LANGUAGE"
+          if [ "$LANGUAGE" = chapel ]; then extension=chpl; fi
+          python3 src/extra_codegen.py "$LANGUAGE" "build/championship.$extension"
           case "$LANGUAGE" in
             vala) valac -o build/champ-vala build/championship.vala ;;
             odin) "$ODIN" build build/championship.odin -file -out:build/champ-odin -o:speed ;;
-            chapel) chpl --fast build/championship.chapel -o build/champ-chapel ;;
+            chapel) chpl --fast build/championship.chpl -o build/champ-chapel ;;
             wren|janet) true ;;
             gleam)
               mkdir -p build/gleam-project/src
