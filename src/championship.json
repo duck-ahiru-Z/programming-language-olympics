@@ -1564,6 +1564,109 @@
           "--version"
         ]
       ]
+    },
+    "postscript-gs": {
+      "run": [
+        "bash",
+        "scripts/run-postscript.sh"
+      ],
+      "versions": [
+        [
+          "gs",
+          "--version"
+        ]
+      ]
+    },
+    "emacs-lisp": {
+      "run": [
+        "emacs",
+        "--batch",
+        "-Q",
+        "-l",
+        "build/championship_generated.el",
+        "--"
+      ],
+      "versions": [
+        [
+          "emacs",
+          "--version"
+        ]
+      ]
+    },
+    "coffee-node": {
+      "build": [
+        "coffee",
+        "--compile",
+        "--output",
+        "build",
+        "build/championship_generated.coffee"
+      ],
+      "run": [
+        "node",
+        "build/championship_generated.js"
+      ],
+      "versions": [
+        [
+          "coffee",
+          "--version"
+        ],
+        [
+          "node",
+          "--version"
+        ]
+      ]
+    },
+    "typescript-node": {
+      "build": [
+        "tsc",
+        "--strict",
+        "--target",
+        "ES2020",
+        "--module",
+        "commonjs",
+        "--outDir",
+        "build",
+        "build/championship_typescript.ts"
+      ],
+      "run": [
+        "node",
+        "build/championship_typescript.js"
+      ],
+      "versions": [
+        [
+          "tsc",
+          "--version"
+        ],
+        [
+          "node",
+          "--version"
+        ]
+      ]
+    },
+    "scheme-chicken": {
+      "run": [
+        "csi",
+        "-s",
+        "build/championship_generated.chicken.scm"
+      ],
+      "versions": [
+        [
+          "csi",
+          "-version"
+        ]
+      ]
+    },
+    "ruby-jruby": {
+      "run": [
+        "jruby",
+        "src/championship.rb"
+      ],
+      "versions": [
+        [
+          "jruby",
+          "--version"
+        ]
+      ]
     }
   }
 }
