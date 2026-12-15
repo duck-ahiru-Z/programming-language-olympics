@@ -619,6 +619,80 @@
           "--version"
         ]
       ]
+    },
+    "fortran-gfortran": {
+      "build": [
+        "gfortran",
+        "-O2",
+        "-ffree-line-length-none",
+        "-Jbuild",
+        "-o",
+        "build/champ-fortran",
+        "build/championship_generated.f90"
+      ],
+      "run": [
+        "./build/champ-fortran"
+      ],
+      "versions": [
+        [
+          "gfortran",
+          "--version"
+        ]
+      ]
+    },
+    "scala-jvm": {
+      "build": [
+        "scalac",
+        "-J-Xmx768m",
+        "-d",
+        "build",
+        "build/championship_generated.scala"
+      ],
+      "run": [
+        "java",
+        "-Xmx512m",
+        "-XX:ActiveProcessorCount=1",
+        "-cp",
+        "build:/usr/share/java/scala-library.jar",
+        "ScalaChampionship"
+      ],
+      "versions": [
+        [
+          "scalac",
+          "-version"
+        ],
+        [
+          "java",
+          "-version"
+        ]
+      ]
+    },
+    "awk-gawk": {
+      "run": [
+        "gawk",
+        "-f",
+        "build/championship_generated.awk"
+      ],
+      "versions": [
+        [
+          "gawk",
+          "--version"
+        ]
+      ]
+    },
+    "awk-mawk": {
+      "run": [
+        "mawk",
+        "-f",
+        "build/championship_generated.awk"
+      ],
+      "versions": [
+        [
+          "mawk",
+          "-W",
+          "version"
+        ]
+      ]
     }
   }
 }
