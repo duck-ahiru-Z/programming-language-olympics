@@ -129,7 +129,8 @@ def host(cpu):
     return dict(kernel=platform.release(),arch=platform.machine(),cpu_model=cpu_match.group(1) if cpu_match else None,os=os_info,is_wsl='microsoft' in platform.release().lower(),available_cpu_count=len(os.sched_getaffinity(0)),selected_cpu=cpu,mem_total_kib=s['MemTotal_kib'],swap_total_kib=s['SwapTotal_kib'])
 REVIEW_FILES = ('src/championship.json','src/championship_algorithms.json',
                 'src/championship_codegen.py','src/championship_impl.py',
-                'src/independent_oracle.py','src/oracle_vectors.json')
+                'src/independent_oracle.py','src/oracle_vectors.json',
+                'src/extended_oracle.py','scripts/check-full-oracles.py')
 
 def ranking_review(hashes, championship):
     """Require explicit review of the exact source and oracle versions."""
