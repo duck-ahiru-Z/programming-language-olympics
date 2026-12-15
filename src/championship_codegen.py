@@ -950,15 +950,118 @@ def render_pascal():
     lines.extend(["  else Halt(1);", "  WriteLn(answer);", "end.", ""])
     return "\n".join(lines)
 
+
+def tcl_value(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return "$n" if node.id == "n" else "$v_" + node.id
+    if isinstance(node, ast.Subscript):
+        index = tcl_value(node.slice)
+        return f"[lindex $v_{node.value.id} [expr {{{index}}}]]"
+    if isinstance(node, ast.BinOp):
+        a, b = tcl_value(node.left), tcl_value(node.right)
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div" and len(node.args) == 2:
+        return f"({tcl_value(node.args[0])} / {tcl_value(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=",
+              ast.Gt: ">", ast.GtE: ">="}.get(type(node.ops[0]))
+        if op:
+            return f"({tcl_value(node.left)} {op} {tcl_value(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        op = " && " if isinstance(node.op, ast.And) else " || "
+        return "(" + op.join(tcl_value(v) for v in node.values) + ")"
+    raise ValueError("unsupported Tcl expression: " + ast.dump(node))
+
+def tcl_expr(text):
+    return tcl_value(parse_dsl_expression(text))
+
+def render_tcl():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ['if {$argv eq "--version"} { puts [info patchlevel]; exit }', ""]
+    for item in algorithms:
+        lines.append(f"proc e_{item['id']} {{n}} {{")
+        indent, blocks = 1, []
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                blocks.pop()
+                indent -= 1
+                lines.append("    " * indent + "}")
+                continue
+            if line == "else":
+                lines.append("    " * (indent - 1) + "} else {")
+                continue
+            pad = "    " * indent
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                lines.append(pad + f"set v_{name} [lrepeat [expr {{{tcl_expr(size)}}}] 0]")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                lines.append(pad + f"for {{set v_{name} [expr {{{tcl_expr(start)}}}]}} "
+                             + f"{{$v_{name} < {tcl_expr(stop)}}} {{incr v_{name}}} {{")
+                blocks.append("for")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + f"{keyword} {{{tcl_expr(condition)}}} {{")
+                blocks.append(keyword)
+                indent += 1
+                continue
+            if line.startswith("return "):
+                lines.append(pad + f"return [expr {{{tcl_expr(line[7:])}}}]")
+            else:
+                if line.startswith("let "):
+                    line = line[4:]
+                left, right = line.split("=", 1)
+                left, right = left.strip(), tcl_expr(right.strip())
+                match = re.fullmatch(r"(\w+)\[(.+)\]", left)
+                if match:
+                    name, index = match.groups()
+                    lines.append(pad + f"lset v_{name} [expr {{{tcl_expr(index)}}}] [expr {{{right}}}]")
+                else:
+                    lines.append(pad + f"set v_{left} [expr {{{right}}}]")
+        if blocks:
+            raise ValueError("unclosed Tcl block: " + item["id"])
+        lines.extend(["}", ""])
+    lines.extend(["set event [lindex $argv 0]", "set n [expr {int([lindex $argv 1])}]",
+                  "switch -- $event {"])
+    lines.extend(f"    {x['id']} {{ puts [e_{x['id']} $n] }}" for x in algorithms)
+    lines.extend(["    default { exit 1 }", "}", ""])
+    return "\n".join(lines)
+
+
+def render_luajit():
+    source = (ROOT / "src/championship.lua").read_text(encoding="utf-8")
+    division = "return a//b"
+    output = "print(events[arg[1]](tonumber(arg[2])))"
+    if source.count(division) != 1 or source.count(output) != 1:
+        raise ValueError("Lua source changed; review LuaJIT translation")
+    source = source.replace(division, "return math.floor(a/b)")
+    return source.replace(output, 'io.write(string.format("%.0f", events[arg[1]](tonumber(arg[2]))), string.char(10))')
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
