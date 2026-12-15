@@ -22,7 +22,7 @@ jobs:
           if [ "$COMPILER" = clang ]; then
             clang -x objective-c -O2 build/championship_generated.m -L"$(dirname "$(gcc -print-file-name=libobjc.so)")" -lobjc -o build/champ-objc
           else
-            gcc -x objective-c -O2 build/championship_generated.m -lobjc -o build/champ-objc
+            gcc -std=c11 -x objective-c -O2 build/championship_generated.m -lobjc -o build/champ-objc
           fi
           python3 - <<'PY'
           import json, os, subprocess
