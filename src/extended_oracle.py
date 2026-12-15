@@ -211,7 +211,7 @@ def reference(event, n):
         return digest(x for pair in runs for x in pair)
     if event == "adler32":
         a = [((i*73+19)%256) for i in range(n)]
-        return ((1+sum(a))*31 + sum((n-i)*(v+1) for i,v in enumerate(a))) % M
+        return ((1+sum(a))*31 + (n + sum((n-i)*v for i,v in enumerate(a)))) % M
     if event == "max_subarray":
         a = [(i*73+19)%257-128 for i in range(n)]
         return max([0]+[sum(a[i:j]) for i in range(n) for j in range(i+1,n+1)])
