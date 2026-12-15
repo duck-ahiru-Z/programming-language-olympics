@@ -4638,7 +4638,9 @@ def render_v():
             m=re.fullmatch(r"(if|while)\s+(.+)",line)
             if m:
                 kind,test=m.groups()
-                lines.append(pad+("if " if kind=="if" else "for ")+expr(test)+" {")
+                condition=expr(test)
+                if condition.startswith("(") and condition.endswith(")"):condition=condition[1:-1]
+                lines.append(pad+("if " if kind=="if" else "for ")+condition+" {")
                 blocks.append((kind,None));depth+=1;continue
             if line.startswith("return "):
                 lines.append(pad+"return "+expr(line[7:]));continue
