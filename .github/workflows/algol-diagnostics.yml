@@ -7,15 +7,19 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y algol68g
       - run: |
           python3 src/championship_codegen.py --target algol
           python3 - <<'PY'
-          import subprocess
-          for flags in (["--script"],["--no-warnings","--script"],["--quiet","--script"],["--no-warnings","--quiet","--script"]):
-              p=subprocess.run(["a68g",*flags,"build/championship_generated.a68","startup","0"],capture_output=True)
-              print(flags, "exit",p.returncode,"stdout",repr(p.stdout[-300:]),"stderr",repr(p.stderr[-300:]))
+          import json, subprocess
+          for event,sizes in json.load(open("src/championship.json"))["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  actual=subprocess.check_output(["a68g","--script","build/championship_generated.a68",*args],timeout=120)
+                  if actual != expected: raise SystemExit(f"{args}: {actual[-300:]!r} != {expected!r}")
+          print("PASS Algol 68")
           PY
