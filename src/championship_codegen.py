@@ -312,15 +312,101 @@ def render_d():
     lines.extend(['        default: throw new Exception("unknown event");', "    }", "    writeln(result);", "}", ""])
     return "\n".join(lines)
 
+
+def managed_expression(text, target):
+    value = simple_div_expression(text, lambda a, b: f"(({a}) / ({b}))")
+    if target == "csharp":
+        value = re.sub(r"\bbase\b", "@base", value)
+    return value
+
+def render_managed(target):
+    if target not in ("kotlin", "csharp"):
+        raise ValueError("unknown managed target")
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    kotlin = target == "kotlin"
+    expr = lambda value: managed_expression(value, target)
+    lines = [] if kotlin else ["using System;", "class Championship {"]
+
+    for item in algorithms:
+        name = item["id"]
+        lines.append(f"fun e_{name}(n: Int): Int {{" if kotlin
+                     else f"static int e_{name}(int n) {{")
+        indent = 1
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                indent -= 1
+                if indent < 1:
+                    raise ValueError(f"{name}: unmatched end")
+                lines.append("    " * indent + "}")
+                continue
+            if line == "else":
+                indent -= 1
+                lines.append("    " * indent + "} else {")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, var, size = match.groups()
+                # Int arrays keep DSL values unsigned where byte storage differs.
+                code = (f"val {var} = IntArray({expr(size)})" if kotlin
+                        else f"int[] {var} = new int[{expr(size)}];")
+            else:
+                match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+                if match:
+                    var, start, stop = match.groups()
+                    if kotlin:
+                        code = f"for ({var} in ({expr(start)}) until ({expr(stop)})) {{"
+                    else:
+                        code = f"for (int {var} = {expr(start)}; {var} < {expr(stop)}; ++{var}) {{"
+                    lines.append("    " * indent + code)
+                    indent += 1
+                    continue
+                match = re.fullmatch(r"(if|while)\s+(.+)", line)
+                if match:
+                    keyword, condition = match.groups()
+                    lines.append("    " * indent + f"{keyword} ({expr(condition)}) {{")
+                    indent += 1
+                    continue
+                if line.startswith("let "):
+                    var, value = line[4:].split("=", 1)
+                    code = (f"var {expr(var.strip())} = {expr(value.strip())}" if kotlin
+                            else f"int {expr(var.strip())} = {expr(value.strip())};")
+                else:
+                    code = expr(line) + ("" if kotlin else ";")
+            lines.append("    " * indent + code)
+        if indent != 1:
+            raise ValueError(f"{name}: unclosed block")
+        lines.extend(["}", ""])
+
+    if kotlin:
+        lines.extend(["fun main(args: Array<String>) {", "    val n = args[1].toInt()",
+                      "    val result = when (args[0]) {"])
+        lines.extend(f'        "{x["id"]}" -> e_{x["id"]}(n)' for x in algorithms)
+        lines.extend(['        else -> error("unknown event")', "    }",
+                      "    println(result)", "}", ""])
+    else:
+        lines.extend(["static void Main(string[] args) {", "    int n = int.Parse(args[1]);",
+                      "    int result;", "    switch (args[0]) {"])
+        lines.extend(f'        case "{x["id"]}": result = e_{x["id"]}(n); break;' for x in algorithms)
+        lines.extend(['        default: throw new ArgumentException("unknown event");',
+                      "    }", "    Console.WriteLine(result);", "}", "}", ""])
+    return "\n".join(lines)
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":lambda: render_managed("csharp")}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
