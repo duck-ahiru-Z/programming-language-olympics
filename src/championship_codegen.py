@@ -768,15 +768,197 @@ def render_awk():
     lines.extend(["    else exit 1", '    printf "%.0f\\n", result', "    exit", "}", ""])
     return "\n".join(lines)
 
+
+def functional_value(node, target):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        if node.id == "n":
+            return "n"
+        name = "v_" + node.id
+        return f"(!{name})" if target == "ocaml" else name
+    if isinstance(node, ast.Subscript):
+        name = "v_" + node.value.id
+        index = functional_value(node.slice, target)
+        return f"(!{name}).({index})" if target == "ocaml" else f"{name}[{index}]"
+    if isinstance(node, ast.BinOp):
+        a, b = functional_value(node.left, target), functional_value(node.right, target)
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "mod"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div" and len(node.args) == 2:
+        op = "/" if target == "ocaml" else "div"
+        return f"({functional_value(node.args[0], target)} {op} {functional_value(node.args[1], target)})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq: "=", ast.NotEq: "<>", ast.Lt: "<", ast.LtE: "<=",
+              ast.Gt: ">", ast.GtE: ">="}.get(type(node.ops[0]))
+        if op:
+            return f"({functional_value(node.left, target)} {op} {functional_value(node.comparators[0], target)})"
+    if isinstance(node, ast.BoolOp):
+        op = (" && " if isinstance(node.op, ast.And) else " || ") if target == "ocaml" else (
+            " and " if isinstance(node.op, ast.And) else " or ")
+        return "(" + op.join(functional_value(v, target) for v in node.values) + ")"
+    raise ValueError("unsupported expression: " + ast.dump(node))
+
+def functional_expr(text, target):
+    return functional_value(parse_dsl_expression(text), target)
+
+def render_ocaml():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    expr = lambda value: functional_expr(value, "ocaml")
+    lines = []
+    for item in algorithms:
+        body = [line.strip() for line in item["body"].splitlines() if line.strip()]
+        arrays, variables = set(), set()
+        for line in body:
+            match = re.match(r"(array|byte|let|for)\s+(\w+)", line)
+            if match:
+                (arrays if match.group(1) in ("array", "byte") else variables).add(match.group(2))
+        if arrays & variables or "n" in arrays | variables:
+            raise ValueError("OCaml name collision: " + item["id"])
+        lines.append(f"let e_{item['id']} n =")
+        for name in sorted(variables):
+            lines.append(f"  let v_{name} = ref 0 in")
+        for name in sorted(arrays):
+            lines.append(f"  let v_{name} = ref [||] in")
+        indent, blocks, serial = 1, [], 0
+        for line in body:
+            pad = "  " * indent
+            if line == "end":
+                block = blocks.pop()
+                indent -= 1
+                lines.append("  " * indent + ("() end;" if block == "if" else "() done;"))
+                continue
+            if line == "else":
+                lines.append("  " * (indent - 1) + "() end else begin")
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                lines.append(pad + f"v_{name} := Array.make ({expr(size)}) 0;")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                serial += 1
+                loop = f"loop_{serial}"
+                lines.append(pad + f"for {loop} = {expr(start)} to ({expr(stop)}) - 1 do")
+                blocks.append("for")
+                indent += 1
+                lines.append("  " * indent + f"v_{name} := {loop};")
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + (f"if {expr(condition)} then begin" if keyword == "if"
+                                    else f"while {expr(condition)} do"))
+                blocks.append(keyword)
+                indent += 1
+                continue
+            if line.startswith("return "):
+                lines.append(pad + expr(line[7:]))
+            else:
+                if line.startswith("let "):
+                    line = line[4:]
+                left, right = line.split("=", 1)
+                op = "<-" if "[" in left else ":="
+                left = left.strip()
+                dest = expr(left) if "[" in left else "v_" + left
+                lines.append(pad + f"{dest} {op} {expr(right.strip())};")
+        if blocks:
+            raise ValueError("unclosed OCaml block: " + item["id"])
+        lines.extend(["", ""])
+    lines.extend(["let () =", "  let n = int_of_string Sys.argv.(2) in",
+                  "  let answer = match Sys.argv.(1) with"])
+    lines.extend(f'    | "{x["id"]}" -> e_{x["id"]} n' for x in algorithms)
+    lines.extend(['    | _ -> failwith "unknown event" in', '  Printf.printf "%d\\n" answer', ""])
+    return "\n".join(lines)
+
+def render_pascal():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    expr = lambda value: functional_expr(value, "pascal")
+    lines = ["program Championship;", "{$mode objfpc}", "{$B-}", "uses SysUtils;", ""]
+    for item in algorithms:
+        body = [line.strip() for line in item["body"].splitlines() if line.strip()]
+        arrays, variables = set(), set()
+        for line in body:
+            match = re.match(r"(array|byte|let|for)\s+(\w+)", line)
+            if match:
+                (arrays if match.group(1) in ("array", "byte") else variables).add(match.group(2))
+        if arrays & variables or "n" in arrays | variables:
+            raise ValueError("Pascal name collision: " + item["id"])
+        lines.append(f"function e_{item['id']}(n: LongInt): LongInt;")
+        if arrays or variables:
+            lines.append("var")
+            for name in sorted(arrays):
+                lines.append(f"  v_{name}: array of LongInt;")
+            if variables:
+                lines.append("  " + ", ".join("v_" + x for x in sorted(variables)) + ": LongInt;")
+        lines.append("begin")
+        indent, blocks = 1, []
+        for line in body:
+            pad = "  " * indent
+            if line == "end":
+                blocks.pop()
+                indent -= 1
+                lines.append("  " * indent + "end;")
+                continue
+            if line == "else":
+                lines.append("  " * (indent - 1) + "end else begin")
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                lines.append(pad + f"SetLength(v_{name}, {expr(size)});")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                lines.append(pad + f"for v_{name} := {expr(start)} to ({expr(stop)}) - 1 do begin")
+                blocks.append("for")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                tail = "then begin" if keyword == "if" else "do begin"
+                lines.append(pad + f"{keyword} {expr(condition)} {tail}")
+                blocks.append(keyword)
+                indent += 1
+                continue
+            if line.startswith("return "):
+                lines.extend([pad + f"Result := {expr(line[7:])};", pad + "Exit;"])
+            else:
+                if line.startswith("let "):
+                    line = line[4:]
+                left, right = line.split("=", 1)
+                lines.append(pad + f"{expr(left.strip())} := {expr(right.strip())};")
+        if blocks:
+            raise ValueError("unclosed Pascal block: " + item["id"])
+        lines.extend(["end;", ""])
+    lines.extend(["var n, answer: LongInt; event_name: string;", "begin",
+                  "  event_name := ParamStr(1); n := StrToInt(ParamStr(2));"])
+    for i, item in enumerate(algorithms):
+        prefix = "if" if i == 0 else "else if"
+        lines.append(f"  {prefix} event_name = '{item['id']}' then answer := e_{item['id']}(n)")
+    lines.extend(["  else Halt(1);", "  WriteLn(answer);", "end.", ""])
+    return "\n".join(lines)
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
