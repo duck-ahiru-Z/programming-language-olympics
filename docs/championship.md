@@ -2,7 +2,7 @@
 
 ## 現在の規模
 
-51種目、40言語・57処理系を登録しています。Scheme、Clojure、Swift、DartはCIで全ケースを照合します。各エントリーのソース対応数と検証状態は次のコマンドで集計できます。
+51種目、42言語・60処理系を登録しています。Scheme、Clojure、Swift、DartはCIで全ケースを照合します。各エントリーのソース対応数と検証状態は次のコマンドで集計できます。
 
 ```bash
 python3 scripts/catalog.py
@@ -33,7 +33,7 @@ bash run.sh championship --rounds 10 --timeout 15 --max-runtime 43200
 
 ## 未完了・制限
 
-- 60言語・100処理系の目標には未到達です。現時点の登録は40言語・57エントリーです。
+- 60言語・100処理系の目標には未到達です。現時点の登録は42言語・60エントリーです。
 - 全処理系がCIで利用できるとは限らず、利用不能は未検証として扱います。
 - 51種目×全サイズを独立計算する正解オラクルはまだありません。47種目に小さな独立確認ベクターがありますが、全入力領域でコード生成元の共通誤りを排除できるものではありません。
 - DSLからPython、Rust、Nim、D、Kotlin、C#、Fortran、Scala、AWK、OCaml、Pascal、Tcl、R、Common Lisp、Scheme、Clojure、Swift、Dart版を生成します。Rust/Dは固定幅32bit整数とsieve用byte配列、Nimはネイティブintとbyte配列を使います。Kotlin/C#ではbyte値も32bit整数配列に格納します。既存のC/C++/Java/Go/JavaScript/Perl/PHP/Ruby/Lua向け生成器と、全言語にまたがる型・整数幅・短絡評価の監査器は未整備です。
@@ -51,3 +51,5 @@ Erlang/Elixir/Ada/Racket のCIでは OTP 27 と Elixir 1.18 を使用します�
 Lua 5.1/5.2 は Lua 処理系として別々に登録します。Ada は GNAT、Racket は Racket CS で検証します。
 
 Forth/Gforth、Octave、Crystal を追加し、D の LDC と AWK の BusyBox も個別に照合します。
+
+Raku/MoarVM、PowerShell Core、LLVM Flang 18 をCIで検証します。
