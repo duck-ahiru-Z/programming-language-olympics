@@ -1,0 +1,53 @@
+name: ECJ and DMD diagnostics
+on:
+  push:
+    branches: [debug/ecj-dmd]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [ecj, dmd]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Compile
+        env:
+          COMPILER: ${{ matrix.compiler }}
+        run: |
+          set -eu
+          mkdir -p build
+          if [[ "$COMPILER" == ecj ]]; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ecj openjdk-17-jdk-headless
+            ecj -17 -d build src/Championship.java
+          else
+            curl -fL --retry 3 https://downloads.dlang.org/releases/2.x/2.109.1/dmd.2.109.1.linux.tar.xz -o "$RUNNER_TEMP/dmd.tar.xz"
+            tar -xJf "$RUNNER_TEMP/dmd.tar.xz" -C "$RUNNER_TEMP"
+            python3 src/championship_codegen.py --target d
+            "$RUNNER_TEMP/dmd2/linux/bin64/dmd" -O -of=build/champ-dmd build/championship_generated.d
+          fi
+      - name: Check all cases
+        env:
+          COMPILER: ${{ matrix.compiler }}
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, os
+          c=os.environ["COMPILER"]
+          if c=="dmd":
+              cmd=["./build/champ-dmd"]
+          else:
+              cmd=["java","-Xmx512m","-XX:ActiveProcessorCount=1","-cp","build","Championship"]
+          spec=json.load(open("src/championship.json"))
+          for event,sizes in spec["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  p=subprocess.run([*cmd,*args],capture_output=True,timeout=120)
+                  if p.returncode or p.stdout != expected:
+                      raise SystemExit(f"{c} {args}: stdout={p.stdout[-1000:]!r}, stderr={p.stderr[-2000:]!r}, expected={expected!r}")
+          print("PASS",c,flush=True)
+          PY
