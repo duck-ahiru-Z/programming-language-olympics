@@ -3094,15 +3094,183 @@ def render_extra(target):
     return "\n".join(lines)
 
 
+
+def render_cobol():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    declarations = ["01 event-name pic x(64).", "01 input-text pic x(32).",
+                    "01 input-n pic s9(18) comp-5.", "01 answer pic s9(18) comp-5.",
+                    "01 printable pic -(18)9."]
+    paragraphs = []
+    for number, item in enumerate(algorithms):
+        scopes, blocks, arrays, body = [{}], [], [], []
+        serial, indent = 0, 1
+        def fresh():
+            nonlocal serial
+            serial += 1
+            return f"v-{number}-{serial}"
+        def declare(name, kind):
+            key = fresh()
+            scopes[-1][name] = (key, kind)
+            return key
+        def lookup(name):
+            for scope in reversed(scopes):
+                if name in scope:
+                    return scope[name]
+            raise ValueError("unknown COBOL variable " + name)
+        def emit(s):
+            body.append("    " * indent + s)
+        def value(node):
+            if isinstance(node, ast.Constant) and isinstance(node.value, int):
+                return str(node.value)
+            if isinstance(node, ast.Name):
+                return "input-n" if node.id == "n" else lookup(node.id)[0]
+            if isinstance(node, ast.Subscript):
+                key, kind = lookup(node.value.id)
+                if kind != "array":
+                    raise ValueError("expected COBOL array")
+                return f"elem-{key} ({value(node.slice)} + 1)"
+            if isinstance(node, ast.BinOp):
+                a, b = value(node.left), value(node.right)
+                if isinstance(node.op, ast.Mod):
+                    return f"function mod ({a}, {b})"
+                op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*"}.get(type(node.op))
+                if op:
+                    return f"({a} {op} {b})"
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+                return f"function integer-part (({value(node.args[0])}) / ({value(node.args[1])}))"
+            raise ValueError("unsupported COBOL expression " + ast.dump(node))
+        def expr(s):
+            return value(parse_dsl_expression(s))
+        def condition(node):
+            if isinstance(node, ast.BoolOp):
+                result = condition(node.values[0])
+                for part in node.values[1:]:
+                    emit(f"if {result} = " + ("1" if isinstance(node.op, ast.And) else "0"))
+                    other = condition(part)
+                    emit(f"move {other} to {result}")
+                    emit("end-if")
+                return result
+            if isinstance(node, ast.Compare) and len(node.ops) == 1:
+                op = {ast.Eq:"=", ast.NotEq:"not =", ast.Lt:"<", ast.LtE:"<=",
+                      ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+                if op:
+                    key = fresh()
+                    declarations.append(f"01 {key} pic 9.")
+                    emit(f"if {value(node.left)} {op} {value(node.comparators[0])}")
+                    emit(f"    move 1 to {key}")
+                    emit(f"else move 0 to {key} end-if")
+                    return key
+            raise ValueError("unsupported COBOL condition")
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                kind, key = blocks.pop()
+                if kind == "for":
+                    emit(f"add 1 to {key}")
+                scopes.pop()
+                indent -= 1
+                emit("end-if" if kind == "if" else "end-perform")
+                continue
+            if line == "else":
+                scopes.pop()
+                scopes.append({})
+                body.append("    " * (indent - 1) + "else")
+                continue
+            m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if m:
+                _, name, size = m.groups()
+                size = expr(size)
+                key = declare(name, "array")
+                sizekey = fresh()
+                declarations.extend([f"01 {sizekey} pic s9(18) comp-5.",
+                    f"01 arr-{key} based.",
+                    f"   02 elem-{key} pic s9(18) comp-5 occurs 1 to 1000001 depending on {sizekey}."])
+                # The based group name is the scalar key used by cleanup.
+                arrays.append((key, sizekey))
+                emit(f"if address of arr-{key} not = null free arr-{key} end-if")
+                emit(f"compute {sizekey} = function max (1, {size})")
+                emit(f"if {sizekey} > 1000001 stop run returning 2 end-if")
+                emit(f"allocate arr-{key}")
+                emit(f"initialize arr-{key}")
+                continue
+            m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if m:
+                name, start, stop = m.groups()
+                start = expr(start)
+                scopes.append({})
+                key = declare(name, "scalar")
+                declarations.append(f"01 {key} pic s9(18) comp-5.")
+                stop = expr(stop)
+                emit(f"compute {key} = {start}")
+                emit("perform until 1 = 2")
+                indent += 1
+                emit(f"if {key} >= {stop} exit perform end-if")
+                blocks.append(("for", key))
+                continue
+            m = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if m:
+                kind, cond = m.groups()
+                if kind == "while":
+                    emit("perform until 1 = 2")
+                    indent += 1
+                    flag = condition(parse_dsl_expression(cond))
+                    emit(f"if {flag} = 0 exit perform end-if")
+                else:
+                    flag = condition(parse_dsl_expression(cond))
+                    emit(f"if {flag} = 1")
+                    indent += 1
+                scopes.append({})
+                blocks.append((kind, None))
+                continue
+            if line.startswith("return "):
+                emit(f"compute answer = {expr(line[7:])}")
+                emit(f"perform cleanup-{number}")
+                emit("exit paragraph")
+            elif line.startswith("let "):
+                name, val = line[4:].split("=", 1)
+                val = expr(val.strip())
+                key = declare(name.strip(), "scalar")
+                declarations.append(f"01 {key} pic s9(18) comp-5.")
+                emit(f"compute {key} = {val}")
+            else:
+                left, right = line.split("=", 1)
+                emit(f"compute {expr(left.strip())} = {expr(right.strip())}")
+        if blocks:
+            raise ValueError("unclosed COBOL block")
+        paragraphs.extend([f"event-{number}."])
+        paragraphs.extend(f"    set address of arr-{key} to null" for key, _ in arrays)
+        paragraphs.extend(body + ["    stop run returning 2.", f"cleanup-{number}."])
+        for key, _ in arrays:
+            paragraphs.extend([f"    if address of arr-{key} not = null",
+                               f"        free arr-{key}", f"        set address of arr-{key} to null",
+                               "    end-if"])
+        paragraphs.extend(["    .", ""])
+    lines = ["identification division.", "program-id. championship.",
+             "data division.", "working-storage section.", *declarations,
+             "procedure division.", "    accept event-name from argument-value",
+             "    accept input-text from argument-value",
+             "    compute input-n = function numval (input-text)", "    evaluate event-name"]
+    lines.extend(f'      when "{x["id"]}" perform event-{i}' for i, x in enumerate(algorithms))
+    lines.extend(["      when other stop run returning 2", "    end-evaluate",
+                  "    move answer to printable", "    display function trim (printable)",
+                  "    stop run.", "", *paragraphs, "end program championship.", ""])
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal", "raku", "powershell", "cobol"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr","raku":"championship_generated.raku","powershell":"championship_generated.ps1","cobol":"championship.cob"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell")}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal,"raku":lambda: render_extra("raku"),"powershell":lambda: render_extra("powershell"),"cobol":render_cobol}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
