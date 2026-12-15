@@ -1224,8 +1224,8 @@ def render_lisp():
         if blocks:
             raise ValueError("unclosed Lisp block: " + item["id"])
         lines.extend(["  ))", ""])
-    lines.extend(["(let* ((args #+sbcl (cdr sb-ext:*posix-argv*) #+clisp ext:*args*",
-                  "              #-(or sbcl clisp) (error \"unsupported Lisp\"))",
+    lines.extend(["(let* ((args #+sbcl (cdr sb-ext:*posix-argv*) #+clisp ext:*args* #+ecl (last (ext:command-args) 2) #+abcl ext:*command-line-argument-list*",
+                  "              #-(or sbcl clisp ecl abcl) (error \"unsupported Lisp\"))",
                   "       (name (intern (string-upcase (concatenate 'string \"e_\" (first args)))))",
                   "       (n (parse-integer (second args))))",
                   "  (format t \"~D~%\" (funcall name n)))", ""])
