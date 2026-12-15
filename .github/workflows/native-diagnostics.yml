@@ -36,7 +36,7 @@ jobs:
           else:
               source="src/championship.c" if target=="zig-c" else "src/championship.cpp"
               compiler="cc" if target=="zig-c" else "c++"
-              subprocess.run(["python","-m","ziglang",compiler,"-O","ReleaseFast",source,"-o","build/champ-zig"],check=True)
+              subprocess.run(["python","-m","ziglang",compiler,"-O2",source,"-o","build/champ-zig"],check=True)
               cmd=["./build/champ-zig"]
           spec=json.load(open("src/championship.json"))
           for event,sizes in spec["events"].items():
