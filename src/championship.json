@@ -1386,6 +1386,109 @@
           "-version"
         ]
       ]
+    },
+    "sml-polyml": {
+      "run": [
+        "poly",
+        "--script",
+        "build/championship_generated.sml"
+      ],
+      "versions": [
+        [
+          "poly",
+          "--version"
+        ]
+      ]
+    },
+    "lisp-ecl": {
+      "run": [
+        "ecl",
+        "-norc",
+        "-shell",
+        "build/championship_generated.lisp"
+      ],
+      "versions": [
+        [
+          "ecl",
+          "--version"
+        ]
+      ]
+    },
+    "csharp-dotnet": {
+      "build": [
+        "dotnet",
+        "build",
+        "src/champ-csharp-dotnet.csproj",
+        "-c",
+        "Release",
+        "-o",
+        "build/champ-csharp-dotnet"
+      ],
+      "run": [
+        "dotnet",
+        "build/champ-csharp-dotnet/champ-csharp-dotnet.dll"
+      ],
+      "versions": [
+        [
+          "dotnet",
+          "--version"
+        ]
+      ]
+    },
+    "lisp-abcl": {
+      "run": [
+        "abcl",
+        "--noinform",
+        "--noinit",
+        "--batch",
+        "--load",
+        "build/championship_generated.lisp",
+        "--"
+      ],
+      "versions": [
+        [
+          "abcl",
+          "--version"
+        ]
+      ]
+    },
+    "c-zig": {
+      "build": [
+        "zig",
+        "cc",
+        "-O2",
+        "src/championship.c",
+        "-o",
+        "build/champ-c-zig"
+      ],
+      "run": [
+        "./build/champ-c-zig"
+      ],
+      "versions": [
+        [
+          "zig",
+          "version"
+        ]
+      ]
+    },
+    "cpp-zig": {
+      "build": [
+        "zig",
+        "c++",
+        "-O2",
+        "src/championship.cpp",
+        "-o",
+        "build/champ-cpp-zig"
+      ],
+      "run": [
+        "./build/champ-cpp-zig"
+      ],
+      "versions": [
+        [
+          "zig",
+          "version"
+        ]
+      ]
     }
   }
 }
