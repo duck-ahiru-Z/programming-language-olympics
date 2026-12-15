@@ -19,7 +19,7 @@ def main():
     (ROOT/"build"/"verification.json").unlink(missing_ok=True)
     generated = run([sys.executable, "src/championship_codegen.py"])
     target_results=[run([sys.executable,"src/championship_codegen.py","--target",target])
-                    for target in ("rust","nim","d")]
+                    for target in ("rust","nim","d","kotlin","csharp")]
     if generated.returncode or any(x.returncode for x in target_results):
         print(generated.stderr or next((x.stderr for x in target_results if x.returncode),"")); return 1
     vectors=json.loads((ROOT/"src/oracle_vectors.json").read_text())
@@ -29,6 +29,15 @@ def main():
             if r.returncode or r.stdout != f"{want}\n":
                 print(f"Independent vector failed in generated Python: {event}/{n}")
                 return 1
+    references = {}
+    for event, sizes in SPEC["events"].items():
+        for n in sizes:
+            ref = run([sys.executable, "build/championship_generated.py", event, str(n)])
+            checked_in = run([sys.executable, "src/championship_impl.py", event, str(n)])
+            if ref.returncode or checked_in.returncode or ref.stdout != checked_in.stdout:
+                print(f"Python reference mismatch: {event}/{n}")
+                return 1
+            references[event, n] = ref.stdout
     passed, failed, skipped = [], [], []
     for name, cfg in SPEC["languages"].items():
         build = cfg.get("build")
@@ -47,10 +56,8 @@ def main():
         issue = None
         for event, sizes in SPEC["events"].items():
             for n in sizes:
-                ref = run([sys.executable, "build/championship_generated.py", event, str(n)])
-                checked_in = run([sys.executable, "src/championship_impl.py", event, str(n)])
                 got = run([*command, event, str(n)])
-                if ref.returncode or checked_in.returncode or got.returncode or got.stdout != ref.stdout or checked_in.stdout != ref.stdout:
+                if got.returncode or got.stdout != references[event, n]:
                     issue = (event, n, got.stderr[-1000:] or got.stdout[-1000:]); break
             if issue: break
         if issue:
