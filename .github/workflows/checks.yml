@@ -49,10 +49,28 @@ jobs:
           curl --fail --location --retry 3 https://github.com/vlang/v/releases/download/0.4.12/v_linux.zip -o "$RUNNER_TEMP/v.zip"
           unzip -q "$RUNNER_TEMP/v.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/v" >> "$GITHUB_PATH"
+      - name: Install Deno release
+        run: |
+          curl --fail --location --retry 3 https://github.com/denoland/deno/releases/download/v2.2.7/deno-x86_64-unknown-linux-gnu.zip -o "$RUNNER_TEMP/deno.zip"
+          unzip -q "$RUNNER_TEMP/deno.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Build QuickJS NG
+        run: |
+          git clone --depth 1 --branch v0.8.0 https://github.com/quickjs-ng/quickjs.git "$RUNNER_TEMP/quickjs"
+          cmake -S "$RUNNER_TEMP/quickjs" -B "$RUNNER_TEMP/qjs-build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/qjs-build" -j 2
+          echo "$RUNNER_TEMP/qjs-build" >> "$GITHUB_PATH"
       - name: Install packaged participant runtimes
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y ghostscript emacs-nox coffeescript node-typescript chicken-bin jruby yabasic mit-scheme libobjc-13-dev gobjc polyml ecl abcl algol68g swi-prolog-nox regina-rexx gnucobol icont iconx rakudo flang-18 gforth octave crystal ldc busybox gnat racket lua5.1 lua5.2 ghc groovy haxe neko clang rustc nim gdc kotlin mono-mcs mono-runtime gfortran scala gawk mawk ocaml fp-compiler tcc luajit tcl r-base-core sbcl clisp guile-3.0 chezscheme clojure golang-go openjdk-17-jdk-headless pypy3 ruby php-cli perl lua5.4 lua5.3
+          sudo apt-get install --no-install-recommends -y gm2-13 lua5.4 ghostscript emacs-nox coffeescript node-typescript chicken-bin jruby yabasic mit-scheme libobjc-13-dev gobjc polyml ecl abcl algol68g swi-prolog-nox regina-rexx gnucobol icont iconx rakudo flang-18 gforth octave crystal ldc busybox gnat racket lua5.1 lua5.2 ghc groovy haxe neko clang rustc nim gdc kotlin mono-mcs mono-runtime gfortran scala gawk mawk ocaml fp-compiler tcc luajit tcl r-base-core sbcl clisp guile-3.0 chezscheme clojure golang-go openjdk-17-jdk-headless pypy3 ruby php-cli perl lua5.4 lua5.3
+      - name: Install LiveScript and Fennel
+        run: |
+          npm install --global livescript@1.6.0
+          git clone --depth 1 --branch 1.5.3 https://github.com/bakpakin/Fennel.git "$RUNNER_TEMP/fennel-src"
+          make -C "$RUNNER_TEMP/fennel-src"
+          printf '#!/usr/bin/env bash\nexec lua5.4 "%s/fennel-src/fennel" "$@"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/fennel"
+          chmod +x "$RUNNER_TEMP/fennel"
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Compile and behavior-check participants
