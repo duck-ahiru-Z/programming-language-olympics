@@ -64,3 +64,14 @@ python3 scripts/report-results.py /mnt/h/olympics-results/restored-01 --out /mnt
 `--memory-mib` は測定プロセスごとの仮想アドレス空間上限です。JITは実メモリが少なくても失敗することがあります。ビルドには適用しません。大学が委譲した書き込み可能なcgroup v2がある場合のみ、`--cgroup-root` と任意の `--cgroup-memory-mib` を指定できます。memory.peakとOOM回数を記録し、測定子孫の合計メモリを制限できます。cgroupの値はRSSと定義が異なります。利用者側での権限変更は行いません。実際の委譲環境での検証が必要です。
 
 HTML/CSV/JSONは単一セッションの実測から生成します。ランキングは記録時と現在の独立レビュー、ソースハッシュ、環境ID、成功回数などを確認した場合のみ表示します。初期ポリシーでは承認されません。CIの性能値は使用しません。
+
+## 分割結果の集計
+
+同じ計画で実行したシャードを指定します。元の計画がない場合や全シャードが揃わない場合、横断ランキングは表示しません。環境・ソース・設定の不一致や処理系の重複は拒否します。実行日時が異なることによる負荷変動は別途確認してください。
+
+```bash
+python3 scripts/report-shards.py /mnt/h/olympics-results/run-01/shard-* \
+  --plan plan.json --out /mnt/h/olympics-report-shards-01
+```
+
+個別のランキング承認条件は引き続き適用されます。処理系ごとの成功率とビルド時間は runtimes.csv / runtimes.json に出力します。

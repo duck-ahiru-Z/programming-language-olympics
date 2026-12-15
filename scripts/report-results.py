@@ -106,8 +106,7 @@ def charts(rows):
     return result
 
 
-def write(session, out):
-    rows = collect(session)
+def write_rows(rows, out):
     if out.exists(): raise ValueError("output directory must be new")
     out.mkdir(parents=True)
     (out / "results.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -134,7 +133,7 @@ def main():
     p.add_argument("session", type=Path)
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args()
-    try: write(a.session, a.out)
+    try: write_rows(collect(a.session), a.out)
     except (OSError, ValueError, KeyError) as exc: p.exit(1, str(exc) + "\n")
 
 
