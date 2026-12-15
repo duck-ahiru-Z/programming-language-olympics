@@ -4061,10 +4061,10 @@ def render_basic():
         if blocks: raise ValueError("unclosed BASIC block")
         lines[local_pos:local_pos]=["  local "+v for v in sorted(set(temps))]
         lines.extend(["end sub",""])
-    lines.extend(['event$=peek$("argument",1)','n=val(peek$("argument",2))'])
+    lines.extend(['event$=peek$("argument")','n=val(peek$("argument"))'])
     for item in algorithms:
         lines.extend([f'if event$="{item["id"]}" then',f"  print e_{item['id']}(n)","  end","endif"])
-    lines.extend(["exit 1",""])
+    lines.extend(["end",""])
     return "\n".join(lines)
 
 def main():
