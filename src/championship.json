@@ -1549,6 +1549,21 @@
           "--version"
         ]
       ]
+    },
+    "objc-gcc": {
+      "build": [
+        "bash",
+        "scripts/build-objc-gcc.sh"
+      ],
+      "run": [
+        "./build/champ-objc-gcc"
+      ],
+      "versions": [
+        [
+          "gcc",
+          "--version"
+        ]
+      ]
     }
   }
 }
