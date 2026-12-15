@@ -4681,7 +4681,7 @@
         "-x",
         "objective-c",
         "-O2",
-        "build/championship_generated.m",
+        "build/championship_generated_objc.m",
         "-lobjc"
       ],
       "events": [
@@ -4817,7 +4817,7 @@
         "-x",
         "objective-c",
         "-O2",
-        "build/championship_generated.m",
+        "build/championship_generated_objc.m",
         "-lobjc"
       ],
       "events": [
