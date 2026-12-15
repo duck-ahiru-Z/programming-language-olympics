@@ -1170,6 +1170,83 @@
           "-v"
         ]
       ]
+    },
+    "forth-gforth": {
+      "run": [
+        "gforth",
+        "build/championship_generated.fsorth"
+      ],
+      "versions": [
+        [
+          "gforth",
+          "--version"
+        ]
+      ]
+    },
+    "octave-cli": {
+      "run": [
+        "octave-cli",
+        "--quiet",
+        "--no-init-file",
+        "--no-site-file",
+        "--no-history",
+        "build/championship_generated.m"
+      ],
+      "versions": [
+        [
+          "octave-cli",
+          "--version"
+        ]
+      ]
+    },
+    "crystal-llvm": {
+      "build": [
+        "crystal",
+        "build",
+        "--release",
+        "build/championship_generated.cr",
+        "-o",
+        "build/champ-crystal"
+      ],
+      "run": [
+        "./build/champ-crystal"
+      ],
+      "versions": [
+        [
+          "crystal",
+          "--version"
+        ]
+      ]
+    },
+    "d-ldc": {
+      "build": [
+        "ldc2",
+        "-O2",
+        "-of=build/champ-d-ldc",
+        "build/championship_generated.d"
+      ],
+      "run": [
+        "./build/champ-d-ldc"
+      ],
+      "versions": [
+        [
+          "ldc2",
+          "--version"
+        ]
+      ]
+    },
+    "awk-busybox": {
+      "run": [
+        "busybox",
+        "awk",
+        "-f",
+        "build/championship_generated.awk"
+      ],
+      "versions": [
+        [
+          "busybox"
+        ]
+      ]
     }
   }
 }
