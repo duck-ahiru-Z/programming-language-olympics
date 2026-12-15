@@ -4248,7 +4248,7 @@ def render_postscript():
             if m:
                 kind,cond=m.groups()
                 if kind=="if":lines.append(pad+f"{expr(cond)} {{")
-                else:lines.append(pad+f"{{ {expr(cond)} }} {{")
+                else:lines.append(pad+f"{{ {{ {expr(cond)} }} {{")
                 blocks.append(kind);indent+=1;continue
             if line.startswith("return "):
                 lines.append(pad+expr(line[7:]));continue
