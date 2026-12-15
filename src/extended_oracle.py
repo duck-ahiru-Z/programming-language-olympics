@@ -24,8 +24,12 @@ def generator(n):
 
 
 def digest(values):
-    values = list(values)
-    return sum(v * pow(31, len(values)-1-i, M) for i, v in enumerate(values)) % M
+    # Evaluate the polynomial from the constant term upward.
+    total, power = 0, 1
+    for value in reversed(list(values)):
+        total = (total + value*power) % M
+        power = power*31 % M
+    return total
 
 
 def prime(i):
@@ -58,15 +62,32 @@ def matrix(n, transpose=False):
 
 
 def edit(a, b, lcs=False):
-    # Prefix recursion evaluates only the requested subproblems.
-    @lru_cache(None)
-    def solve(i, j):
-        if not i or not j:
-            return 0 if lcs else i+j
-        if lcs:
-            return 1+solve(i-1,j-1) if a[i-1] == b[j-1] else max(solve(i-1,j), solve(i,j-1))
-        return min(solve(i-1,j)+1, solve(i,j-1)+1, solve(i-1,j-1)+(a[i-1] != b[j-1]))
-    return solve(len(a), len(b))
+    # Bit-parallel definitions of LCS and Levenshtein distance.
+    if not a:
+        return 0 if lcs else len(b)
+    masks = {}
+    for i, char in enumerate(a):
+        masks[char] = masks.get(char, 0) | (1 << i)
+    if lcs:
+        row = 0
+        for char in b:
+            x = row | masks.get(char, 0)
+            row = x & ~(x - ((row << 1) | 1))
+        return row.bit_count()
+    positive, negative, score = ~0, 0, len(a)
+    high = 1 << (len(a)-1)
+    for char in b:
+        equal = masks.get(char, 0)
+        vertical = equal | negative
+        horizontal = (((equal & positive) + positive) ^ positive) | equal
+        plus = negative | ~(horizontal | positive)
+        minus = positive & horizontal
+        score += bool(plus & high) - bool(minus & high)
+        plus = (plus << 1) | 1
+        minus <<= 1
+        positive = minus | ~(vertical | plus)
+        negative = plus & vertical
+    return score
 
 
 def neighbors(u, n):
@@ -116,37 +137,73 @@ def distances(n, all_pairs):
             previous = d
             d = [min(previous[j], min(previous[i]+edge(i,j) for i in range(n) if i != j))
                  if n > 1 else 0 for j in range(n)]
+            if d == previous:
+                break
         return d
     return digest(v for s in (range(n) if all_pairs else (0,)) for v in from_source(s))
 
 
 def knapsack(n):
-    @lru_cache(None)
-    def best(i, capacity):
-        if i > n:
-            return 0
+    # Keep only nondominated (weight, value) choices after each item.
+    frontier = {0: 0}
+    for i in range(1, n+1):
         weight, value = i % 31+1, (i*73) % 101+1
-        skip = best(i+1, capacity)
-        return max(skip, value+best(i+1, capacity-weight)) if weight <= capacity else skip
-    return best(1, n)
+        candidates = dict(frontier)
+        for used, score in frontier.items():
+            if used+weight <= n:
+                candidates[used+weight] = max(candidates.get(used+weight, -1), score+value)
+        frontier, best = {}, -1
+        for used, score in sorted(candidates.items()):
+            if score > best:
+                frontier[used] = score
+                best = score
+    return max(frontier.values())
 
 
 def coins(n):
-    @lru_cache(None)
-    def count(remaining, denomination):
-        if remaining == 0:
-            return 1
-        if denomination == 6:
-            return 0
-        coin = denomination**2
-        return sum(count(remaining-k*coin, denomination+1)
-                   for k in range(remaining//coin+1)) % M
-    return count(n, 1)
+    # Coefficients of 1 / product(1 - x**k**2) give the number of ways.
+    polynomial = [1]
+    for k in range(1, 6):
+        shift = k*k
+        next_poly = polynomial + [0]*shift
+        for i, value in enumerate(polynomial):
+            next_poly[i+shift] = (next_poly[i+shift] - value) % M
+        polynomial = next_poly
+    coefficients = [1]
+    for i in range(1, n+1):
+        coefficients.append(-sum(polynomial[j]*coefficients[i-j]
+                            for j in range(1, min(i, len(polynomial)-1)+1)) % M)
+    return coefficients[n]
+
+
+def prime_count(n):
+    if n < 2:
+        return 0
+    sieve = bytearray(b"\x01") * (n+1)
+    sieve[:2] = b"\x00\x00"
+    for p in range(2, isqrt(n)+1):
+        if sieve[p]:
+            start = p*p
+            sieve[start:n+1:p] = b"\x00" * ((n-start)//p+1)
+    return sum(sieve)
 
 
 def reference(event, n):
     if not isinstance(n, int) or not 0 <= n <= 64:
         raise ValueError("reference supports integer sizes 0..64 only")
+    return _reference(event, n)
+
+
+def full_reference(event, n):
+    import json
+    from pathlib import Path
+    spec = json.loads((Path(__file__).parent / "championship.json").read_text())
+    if type(n) is not int or n not in spec["events"].get(event, []):
+        raise ValueError("expected a registered event and size")
+    return _reference(event, n)
+
+
+def _reference(event, n):
     if n == 0 and event not in ("startup", "integer", "fibonacci"):
         raise ValueError("positive size required")
     if event in ("substring_naive", "kmp", "rolling_hash") and n < 8:
@@ -157,7 +214,7 @@ def reference(event, n):
     if event == "integer":
         return (pow(251,n,M) + 17*(pow(251,n,M)-1)*pow(250,-1,M)) % M
     if event == "gcd": return sum(gcd(i*73 % M+1, i*97 % M+1) for i in range(1,n+1))
-    if event == "sieve": return sum(prime(i) for i in range(n+1))
+    if event == "sieve": return prime_count(n)
     if event == "fibonacci": return fib(n)[0]
     if event == "modpow": return sum(pow(i%127+1,i,32749) for i in range(1,n+1)) % M
     if event == "collatz": return sum(map(collatz_length, range(1,n+1)))
@@ -169,13 +226,17 @@ def reference(event, n):
     values = data(n)
     if event == "prefix_sum": return digest(x % M for x in accumulate(values))
     if event == "histogram": return digest(values.count(i) for i in range(257))
-    if event == "linear_search": return digest(values.index(i) if i in values else n for i in range(257))
+    if event == "linear_search":
+        first = {}
+        for i, value in enumerate(values):
+            first.setdefault(value, i)
+        return digest(first.get(i, n) for i in range(257))
     if event == "binary_search":
         def hit(k):
             target = k*73 % (2*n)
             return target//2+1 if target % 2 == 0 else 0
         return digest(hit(k) for k in range(n))
-    if event == "lower_bound": return digest(bisect_left([i//4 for i in range(n)], k*73 % (n+1)) for k in range(n))
+    if event == "lower_bound": return digest(min(n, 4*(k*73 % (n+1))) for k in range(n))
     if event in ("bubble_sort","insertion_sort","selection_sort","shell_sort","counting_sort","radix_sort","merge_sort","heap_sort","quick_sort"):
         return digest(sorted(values))
     if event == "matrix_mul": return matrix(n)
@@ -214,6 +275,11 @@ def reference(event, n):
         return ((1+sum(a))*31 + (n + sum((n-i)*v for i,v in enumerate(a)))) % M
     if event == "max_subarray":
         a = [(i*73+19)%257-128 for i in range(n)]
-        return max([0]+[sum(a[i:j]) for i in range(n) for j in range(i+1,n+1)])
+        lowest = total = best = 0
+        for value in a:
+            total += value
+            best = max(best, total-lowest)
+            lowest = min(lowest, total)
+        return best
     if event == "sliding_window": return max(sum(values[i:i+16]) for i in range(n-15))
     raise KeyError(event)
