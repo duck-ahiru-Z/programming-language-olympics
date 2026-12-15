@@ -1964,15 +1964,284 @@ def render_haxe():
     return "\n".join(lines)
 
 
+
+def haskell_value(node, scopes):
+    def entry(name):
+        for scope in reversed(scopes):
+            if name in scope:
+                return scope[name]
+        raise ValueError("unknown Haskell variable " + name)
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return f"pure ({node.value} :: Int)"
+    if isinstance(node, ast.Name):
+        if node.id == "n":
+            return "pure n"
+        name, kind = entry(node.id)
+        if kind != "ref":
+            raise ValueError("array used as scalar")
+        return f"readIORef {name}"
+    if isinstance(node, ast.Subscript):
+        name, kind = entry(node.value.id)
+        if kind != "array":
+            raise ValueError("scalar used as array")
+        return f"(do {{ i <- {haskell_value(node.slice, scopes)}; readArray {name} i }})"
+    if isinstance(node, ast.BinOp):
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "mod"}.get(type(node.op))
+        if op:
+            return f"liftA2 ({op}) ({haskell_value(node.left, scopes)}) ({haskell_value(node.right, scopes)})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div" and len(node.args) == 2:
+        return f"liftA2 quot ({haskell_value(node.args[0], scopes)}) ({haskell_value(node.args[1], scopes)})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq: "==", ast.NotEq: "/=", ast.Lt: "<", ast.LtE: "<=",
+              ast.Gt: ">", ast.GtE: ">="}.get(type(node.ops[0]))
+        if op:
+            return f"liftA2 ({op}) ({haskell_value(node.left, scopes)}) ({haskell_value(node.comparators[0], scopes)})"
+    if isinstance(node, ast.BoolOp):
+        op = "andM" if isinstance(node.op, ast.And) else "orM"
+        values = [haskell_value(v, scopes) for v in node.values]
+        result = values[-1]
+        for value in reversed(values[:-1]):
+            result = f"{op} ({value}) ({result})"
+        return result
+    raise ValueError("unsupported Haskell expression: " + ast.dump(node))
+
+def render_haskell():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["import Control.Applicative (liftA2)", "import Control.Exception",
+             "import Control.Monad (when)", "import Data.Array.IO", "import Data.IORef",
+             "import System.Environment (getArgs)", "",
+             "data Result = Result Int deriving Show", "instance Exception Result",
+             "handleResult :: Result -> IO Int", "handleResult (Result x) = pure x",
+             "andM a b = do x <- a; if x then b else pure False",
+             "orM a b = do x <- a; if x then pure True else b",
+             "whileM :: IO Bool -> IO () -> IO ()",
+             "whileM cond body = do", "    b <- cond",
+             "    when b (body >> whileM cond body)", ""]
+    for item in algorithms:
+        ident = item["id"]
+        lines.extend([f"e_{ident} :: Int -> IO Int", f"e_{ident} n = catch (body_{ident} n) handleResult",
+                      f"body_{ident} :: Int -> IO Int", f"body_{ident} n = do"])
+        scopes, blocks, serial, indent = [{}], [], 0, 1
+        def expr(value):
+            return haskell_value(parse_dsl_expression(value), scopes)
+        def declare(name, kind):
+            nonlocal serial
+            serial += 1
+            renamed = f"v_{name}_{serial}"
+            scopes[-1][name] = (renamed, kind)
+            return renamed
+        def emit(value, level=None):
+            lines.append("    " * (indent if level is None else level) + value)
+        def lookup(name):
+            for scope in reversed(scopes):
+                if name in scope:
+                    return scope[name]
+            raise ValueError("unknown Haskell assignment " + name)
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                kind, extra = blocks.pop()
+                if kind == "for":
+                    emit(f"modifyIORef' {extra} (+ 1)")
+                if kind == "if":
+                    emit("else pure ()", indent - 1)
+                scopes.pop()
+                indent -= 1
+                continue
+            if line == "else":
+                if blocks[-1][0] != "if":
+                    raise ValueError("unexpected Haskell else")
+                blocks[-1] = ("else", None)
+                scopes.pop()
+                scopes.append({})
+                emit("else do", indent - 1)
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                size = expr(size)
+                serial += 1
+                tmp = f"size_{serial}"
+                emit(f"{tmp} <- {size}")
+                var = declare(name, "array")
+                emit(f"{var} <- newArray (0, {tmp} - 1) 0 :: IO (IOUArray Int Int)")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                start = expr(start)
+                scopes.append({})
+                var = declare(name, "ref")
+                emit(f"{var} <- newIORef =<< ({start})")
+                stop = expr(stop)
+                emit(f"whileM (liftA2 (<) (readIORef {var}) ({stop})) $ do")
+                blocks.append(("for", var))
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                condition = expr(condition)
+                if keyword == "if":
+                    serial += 1
+                    cond = f"cond_{serial}"
+                    emit(f"{cond} <- {condition}")
+                    emit(f"if {cond} then do")
+                else:
+                    emit(f"whileM ({condition}) $ do")
+                blocks.append((keyword, None))
+                scopes.append({})
+                indent += 1
+                continue
+            if line.startswith("return "):
+                emit(f"throwIO . Result =<< ({expr(line[7:])})")
+            elif line.startswith("let "):
+                name, value = line[4:].split("=", 1)
+                value = expr(value.strip())
+                var = declare(name.strip(), "ref")
+                emit(f"{var} <- newIORef =<< ({value})")
+            else:
+                left, right = line.split("=", 1)
+                left, right = left.strip(), right.strip()
+                sub = re.fullmatch(r"(\w+)\[(.+)\]", left)
+                if sub:
+                    var, kind = lookup(sub.group(1))
+                    if kind != "array":
+                        raise ValueError("invalid Haskell array assignment")
+                    idx = expr(sub.group(2))
+                    value = expr(right)
+                    emit(f"do {{ i <- {idx}; x <- {value}; writeArray {var} i x }}")
+                else:
+                    var, kind = lookup(left)
+                    if kind != "ref":
+                        raise ValueError("invalid Haskell assignment")
+                    emit(f"writeIORef {var} =<< ({expr(right)})")
+        if blocks:
+            raise ValueError("unclosed Haskell block: " + ident)
+        lines.extend(['    fail "missing return"', ""])
+    lines.extend(["main :: IO ()", "main = do", "    [event, size] <- getArgs",
+                  "    let n = read size :: Int", "    result <- case event of"])
+    lines.extend(f'        "{x["id"]}" -> e_{x["id"]} n' for x in algorithms)
+    lines.extend(['        _ -> fail "unknown event"', "    print result", ""])
+    return "\n".join(lines)
+
+
+def fsharp_value(node, scopes):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        for scope in reversed(scopes):
+            if node.id in scope:
+                return scope[node.id]
+        return node.id
+    if isinstance(node, ast.Subscript):
+        return f"{fsharp_value(node.value, scopes)}.[{fsharp_value(node.slice, scopes)}]"
+    if isinstance(node, ast.BinOp):
+        op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*", ast.Mod:"%"}.get(type(node.op))
+        if op:
+            return f"({fsharp_value(node.left, scopes)} {op} {fsharp_value(node.right, scopes)})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return f"({fsharp_value(node.args[0], scopes)} / {fsharp_value(node.args[1], scopes)})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq:"=", ast.NotEq:"<>", ast.Lt:"<", ast.LtE:"<=",
+              ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+        if op:
+            return f"({fsharp_value(node.left, scopes)} {op} {fsharp_value(node.comparators[0], scopes)})"
+    if isinstance(node, ast.BoolOp):
+        op = " && " if isinstance(node.op, ast.And) else " || "
+        return "(" + op.join(fsharp_value(v, scopes) for v in node.values) + ")"
+    raise ValueError("unsupported F# expression: " + ast.dump(node))
+
+def render_fsharp():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["module Championship", "", "exception Result of int", ""]
+    for item in algorithms:
+        lines.extend([f"let e_{item['id']} (n: int) : int =", "    try"])
+        scopes, blocks, serial, indent = [{}], [], 0, 2
+        def expr(value):
+            return fsharp_value(parse_dsl_expression(value), scopes)
+        def declare(name):
+            nonlocal serial
+            serial += 1
+            renamed = f"v_{name}_{serial}"
+            scopes[-1][name] = renamed
+            return renamed
+        def emit(value, level=None):
+            lines.append("    " * (indent if level is None else level) + value)
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                blocks.pop()
+                scopes.pop()
+                indent -= 1
+                continue
+            if line == "else":
+                scopes.pop()
+                scopes.append({})
+                emit("else", indent - 1)
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                size = expr(size)
+                emit(f"let {declare(name)} = Array.zeroCreate<int> ({size})")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                start, stop = expr(start), expr(stop)
+                scopes.append({})
+                var = declare(name)
+                emit(f"for {var} in ({start}) .. (({stop}) - 1) do")
+                blocks.append("for")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                emit(f"{keyword} {expr(condition)} " + ("then" if keyword == "if" else "do"))
+                scopes.append({})
+                blocks.append(keyword)
+                indent += 1
+                continue
+            if line.startswith("return "):
+                emit(f"raise (Result ({expr(line[7:])}))")
+            elif line.startswith("let "):
+                name, value = line[4:].split("=", 1)
+                value = expr(value.strip())
+                emit(f"let mutable {declare(name.strip())} = {value}")
+            else:
+                left, right = line.split("=", 1)
+                emit(f"{expr(left.strip())} <- {expr(right.strip())}")
+        if blocks:
+            raise ValueError("unclosed F# block: " + item["id"])
+        lines.extend(['        failwith "missing return"', "    with Result x -> x", ""])
+    lines.extend(["[<EntryPoint>]", "let main args =", "    let n = int args.[1]",
+                  "    let result =", "        match args.[0] with"])
+    lines.extend(f'        | "{x["id"]}" -> e_{x["id"]} n' for x in algorithms)
+    lines.extend(['        | _ -> failwith "unknown event"', '    printfn "%d" result', "    0", ""])
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
