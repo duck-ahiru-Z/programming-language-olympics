@@ -1864,14 +1864,38 @@ def render_haxe():
         indent = 2
 
         def expression_cs(value):
-            def replace(match):
-                name = match.group(0)
-                for scope in reversed(scopes):
-                    if name in scope:
-                        return scope[name]
-                return name
-            value = re.sub(r"\b[A-Za-z_]\w*\b", replace, value)
-            return simple_div_expression(value, lambda a, b: f"Std.int(({a}) / ({b}))")
+            if value.startswith("return "):
+                return "return " + expression_cs(value[7:])
+            assignment = re.search(r"(?<![<>=!])=(?!=)", value)
+            if assignment:
+                return (expression_cs(value[:assignment.start()].strip()) + " = " +
+                        expression_cs(value[assignment.end():].strip()))
+            def emit(node):
+                if isinstance(node, ast.Constant) and isinstance(node.value, int):
+                    return str(node.value)
+                if isinstance(node, ast.Name):
+                    for scope in reversed(scopes):
+                        if node.id in scope:
+                            return scope[node.id]
+                    return node.id
+                if isinstance(node, ast.Subscript):
+                    return f"{emit(node.value)}[{emit(node.slice)}]"
+                if isinstance(node, ast.BinOp):
+                    op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*", ast.Mod:"%"}.get(type(node.op))
+                    if op:
+                        return f"({emit(node.left)} {op} {emit(node.right)})"
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+                    return f"Std.int(({emit(node.args[0])}) / ({emit(node.args[1])}))"
+                if isinstance(node, ast.Compare) and len(node.ops) == 1:
+                    op = {ast.Eq:"==", ast.NotEq:"!=", ast.Lt:"<", ast.LtE:"<=",
+                          ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+                    if op:
+                        return f"({emit(node.left)} {op} {emit(node.comparators[0])})"
+                if isinstance(node, ast.BoolOp):
+                    op = " && " if isinstance(node.op, ast.And) else " || "
+                    return "(" + op.join(emit(v) for v in node.values) + ")"
+                raise ValueError("unsupported Haxe expression: " + ast.dump(node))
+            return emit(parse_dsl_expression(value))
 
         def declare(name):
             nonlocal serial
