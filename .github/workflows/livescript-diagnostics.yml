@@ -1,0 +1,32 @@
+name: LiveScript diagnostics
+on:
+  push:
+    branches: [debug/livescript]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install LiveScript
+        run: npm install -g livescript@1.6.0
+      - name: Compile
+        run: |
+          python3 src/championship_codegen.py --target livescript
+          lsc -c -o build build/championship_generated.ls
+      - name: Check every case
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          spec=json.load(open("src/championship.json"))
+          for event,sizes in spec["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  p=subprocess.run(["node","build/championship_generated.js",*args],capture_output=True,timeout=120)
+                  if p.returncode or p.stdout != expected:
+                      raise SystemExit(f"{args}: stdout={p.stdout[-1000:]!r}, stderr={p.stderr[-2000:]!r}, expected={expected!r}")
+          print("PASS LiveScript",flush=True)
+          PY
