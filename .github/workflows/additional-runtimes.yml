@@ -1,0 +1,87 @@
+name: Additional runtime diagnostics
+on:
+  push:
+    branches: [debug/last-variants]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [luau, lacc, mruby]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Prepare
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -eu
+          mkdir -p build
+          case "$VARIANT" in
+            luau)
+              git clone https://github.com/luau-lang/luau.git "$RUNNER_TEMP/luau"
+              git -C "$RUNNER_TEMP/luau" checkout d87dca357ec377579c12e68651356f7d08fbedfb
+              cmake -S "$RUNNER_TEMP/luau" -B "$RUNNER_TEMP/luau-build" -DCMAKE_BUILD_TYPE=Release
+              cmake --build "$RUNNER_TEMP/luau-build" --target Luau.Repl.CLI -j 2
+              printf 'local arg = {...}\\n' > build/champ-luau.luau
+              cat src/championship.lua >> build/champ-luau.luau
+              ;;
+            lacc)
+              git clone https://github.com/larmel/lacc.git "$RUNNER_TEMP/lacc"
+              git -C "$RUNNER_TEMP/lacc" checkout 30839843daaff9d87574b5854c9ee4610cdcd
+              make -C "$RUNNER_TEMP/lacc" -j 2
+              "$RUNNER_TEMP/lacc/lacc" -o build/champ-lacc src/championship.c
+              ;;
+            mruby)
+              sudo apt-get update
+              sudo apt-get install --no-install-recommends -y mruby
+              python3 - <<'PY'
+          from pathlib import Path
+          prefix = """
+          class Paged
+            def self.make(n, value)
+              return Array.new(n, value) if n <= 32768
+              Paged.new(value)
+            end
+            def initialize(value)
+              @value = value
+              @pages = {}
+            end
+            def [](i)
+              page = @pages[i / 4096]
+              page ? page[i % 4096] : @value
+            end
+            def []=(i, value)
+              page = i / 4096
+              @pages[page] ||= Array.new(4096, @value)
+              @pages[page][i % 4096] = value
+            end
+          end
+          """
+          source=Path("src/championship.rb").read_text().replace("Array.new(", "Paged.make(")
+          Path("build/champ-mruby.rb").write_text(prefix+source)
+          PY
+              ;;
+          esac
+      - name: Check all cases
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, os
+          v=os.environ["VARIANT"]
+          tmp=os.environ["RUNNER_TEMP"]
+          cmds={"luau":[tmp+"/luau-build/luau","build/champ-luau.luau","-a"],"lacc":["./build/champ-lacc"],"mruby":["mruby","build/champ-mruby.rb"]}
+          spec=json.load(open("src/championship.json"))
+          for event,sizes in spec["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  p=subprocess.run([*cmds[v],*args],capture_output=True,timeout=120)
+                  if p.returncode or p.stdout != expected:
+                      raise SystemExit(f"{v} {args}: stdout={p.stdout[-1000:]!r}, stderr={p.stderr[-2000:]!r}, expected={expected!r}")
+          print("PASS",v,flush=True)
+          PY
