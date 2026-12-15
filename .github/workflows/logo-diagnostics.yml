@@ -10,10 +10,10 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ucblogo
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ucblogo xvfb xauth
       - run: python3 src/championship_codegen.py --target logo
       - run: |
-          python3 - <<'PY'
+          xvfb-run -a python3 - <<'PY'
           import json, subprocess
           spec=json.load(open("src/championship.json"))
           for event,sizes in spec["events"].items():
