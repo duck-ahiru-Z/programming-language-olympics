@@ -2,13 +2,13 @@
 
 ## 現在の規模
 
-51種目、21言語・31処理系を登録しています。Tcl、LuaJIT、Tiny C CompilerはCIで全ケースを照合します。各エントリーのソース対応数と検証状態は次のコマンドで集計できます。
+51種目、23言語・34処理系を登録しています。R、SBCL、CLISPはCIで全ケースを照合します。各エントリーのソース対応数と検証状態は次のコマンドで集計できます。
 
 ```bash
 python3 scripts/catalog.py
 ```
 
-この一覧はソースファイルと登録内容を数えます。検証数はソースハッシュがCIの検証記録と一致した場合だけ反映されます。GitHub Actionsと `bash run.sh championship-check` は、利用可能な処理系をコンパイルし、全51種目・登録サイズの出力をDSLから生成したPython版とチェックイン済みPython版に照合します。Rust/Nim/D/Kotlin/C#/Fortran/Scala/AWK/OCaml/Pascal/Tclの生成版も比較対象です。これは言語移植の動作確認です。アルゴリズム仕様自体の独立した正解判定ではなく、正式な性能測定でもありません。したがって、CI通過だけで独立正解検証済み・大会ランキング対象とはしません。
+この一覧はソースファイルと登録内容を数えます。検証数はソースハッシュがCIの検証記録と一致した場合だけ反映されます。GitHub Actionsと `bash run.sh championship-check` は、利用可能な処理系をコンパイルし、全51種目・登録サイズの出力をDSLから生成したPython版とチェックイン済みPython版に照合します。Rust/Nim/D/Kotlin/C#/Fortran/Scala/AWK/OCaml/Pascal/Tcl/R/Common Lispの生成版も比較対象です。これは言語移植の動作確認です。アルゴリズム仕様自体の独立した正解判定ではなく、正式な性能測定でもありません。したがって、CI通過だけで独立正解検証済み・大会ランキング対象とはしません。
 
 ## 実行
 
@@ -33,9 +33,9 @@ bash run.sh championship --rounds 10 --timeout 15 --max-runtime 43200
 
 ## 未完了・制限
 
-- 60言語・100処理系の目標には未到達です。現時点の登録は21言語・31エントリーです。
+- 60言語・100処理系の目標には未到達です。現時点の登録は23言語・34エントリーです。
 - 全処理系がCIで利用できるとは限らず、利用不能は未検証として扱います。
 - 51種目×全サイズを独立計算する正解オラクルはまだありません。47種目に小さな独立確認ベクターがありますが、全入力領域でコード生成元の共通誤りを排除できるものではありません。
-- DSLからPython、Rust、Nim、D、Kotlin、C#、Fortran、Scala、AWK、OCaml、Pascal、Tcl版を生成します。Rust/Dは固定幅32bit整数とsieve用byte配列、Nimはネイティブintとbyte配列を使います。Kotlin/C#ではbyte値も32bit整数配列に格納します。既存のC/C++/Java/Go/JavaScript/Perl/PHP/Ruby/Lua向け生成器と、全言語にまたがる型・整数幅・短絡評価の監査器は未整備です。
+- DSLからPython、Rust、Nim、D、Kotlin、C#、Fortran、Scala、AWK、OCaml、Pascal、Tcl、R、Common Lisp版を生成します。Rust/Dは固定幅32bit整数とsieve用byte配列、Nimはネイティブintとbyte配列を使います。Kotlin/C#ではbyte値も32bit整数配列に格納します。既存のC/C++/Java/Go/JavaScript/Perl/PHP/Ruby/Lua向け生成器と、全言語にまたがる型・整数幅・短絡評価の監査器は未整備です。
 - WSL2、H:マウント、低メモリ時の復旧、大学VM利用規則は未検証です。
 - 性能ランキングは有効化していません。GitHub Actionsの時間・メモリ値を正式結果に使いません。
