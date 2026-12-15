@@ -3939,9 +3939,9 @@ def render_sml():
         if blocks:
             raise ValueError("unclosed SML block")
         lines.extend([") end;", ""])
-    lines.extend(["val args = CommandLine.arguments ();",
-                  "val event = List.nth (args, 0);",
-                  "val n = valOf (Int.fromString (List.nth (args, 1)));",
+    lines.extend(["val args = rev (CommandLine.arguments ());",
+                  "val event = List.nth (args, 1);",
+                  "val n = valOf (Int.fromString (List.nth (args, 0)));",
                   "val result = case event of"])
     lines.extend(f'  "{x["id"]}" => e_{x["id"]} n |' for x in algorithms)
     lines.extend(['  _ => raise Fail "unknown event";', 'print (Int.toString result ^ "\\n");', ""])
