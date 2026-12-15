@@ -2875,7 +2875,7 @@ def crystal_expression(node, scopes):
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
         return f"({value(node.args[0])}).tdiv({value(node.args[1])})"
     if isinstance(node, ast.Compare) and len(node.ops) == 1:
-        op = {ast.Eq:"==", ast.NotEq:"~=", ast.Lt:"<", ast.LtE:"<=",
+        op = {ast.Eq:"==", ast.NotEq:"!=", ast.Lt:"<", ast.LtE:"<=",
               ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
         if op:
             return f"({value(node.left)} {op} {value(node.comparators[0])})"
