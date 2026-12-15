@@ -4238,7 +4238,8 @@ def render_postscript():
             m=re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)",line)
             if m:
                 _,name,size=m.groups()
-                lines.append(pad+f"{expr(size)} array /v_{name} exch def");continue
+                lines.append(pad+f"{expr(size)} array /v_{name} exch def")
+                lines.append(pad+f"0 1 v_{name} length 1 sub {{ v_{name} exch 0 put }} for");continue
             m=re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)",line)
             if m:
                 name,start,stop=m.groups()
