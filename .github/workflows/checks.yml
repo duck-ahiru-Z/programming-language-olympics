@@ -21,6 +21,10 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.2.5'
+          no-cache: true
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
         with:
           sdk: '3.7.2'
@@ -43,7 +47,7 @@ jobs:
       - name: Install packaged participant runtimes
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y rakudo flang-18 gforth octave crystal ldc busybox gnat racket lua5.1 lua5.2 ghc groovy haxe neko clang rustc nim gdc kotlin mono-mcs mono-runtime gfortran scala gawk mawk ocaml fp-compiler tcc luajit tcl r-base-core sbcl clisp guile-3.0 chezscheme clojure golang-go openjdk-17-jdk-headless pypy3 ruby php-cli perl lua5.4 lua5.3
+          sudo apt-get install --no-install-recommends -y algol68g swi-prolog-nox regina-rexx gnucobol icont iconx rakudo flang-18 gforth octave crystal ldc busybox gnat racket lua5.1 lua5.2 ghc groovy haxe neko clang rustc nim gdc kotlin mono-mcs mono-runtime gfortran scala gawk mawk ocaml fp-compiler tcc luajit tcl r-base-core sbcl clisp guile-3.0 chezscheme clojure golang-go openjdk-17-jdk-headless pypy3 ruby php-cli perl lua5.4 lua5.3
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Compile and behavior-check participants
