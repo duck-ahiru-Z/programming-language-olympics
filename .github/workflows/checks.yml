@@ -85,6 +85,17 @@ jobs:
           make -C "$RUNNER_TEMP/fennel-src"
           printf '#!/usr/bin/env bash\nexec lua5.4 "%s/fennel-src/fennel" "$@"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/fennel"
           chmod +x "$RUNNER_TEMP/fennel"
+      - name: Install Chapel and Wren
+        run: |
+          curl -fL --retry 3 https://github.com/chapel-lang/chapel/releases/download/2.11.0/chapel-2.11.0-1.ubuntu24.amd64.deb -o "$RUNNER_TEMP/chapel.deb"
+          sudo apt-get install --no-install-recommends -y "$RUNNER_TEMP/chapel.deb"
+          git clone --recursive https://github.com/wren-lang/wren-cli.git "$RUNNER_TEMP/wren"
+          git -C "$RUNNER_TEMP/wren" checkout 18553636618a4d33f10af9b5ab92da6431784a8c
+          git -C "$RUNNER_TEMP/wren" submodule update --init --recursive
+          make -C "$RUNNER_TEMP/wren/projects/make" -j 2
+          cp "$(find "$RUNNER_TEMP/wren" -type f -name wren_cli | head -1)" "$RUNNER_TEMP/wren-cli"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          mv "$RUNNER_TEMP/wren-cli" "$RUNNER_TEMP/wren-exec"
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Compile and behavior-check participants

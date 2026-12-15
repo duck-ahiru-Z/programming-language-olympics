@@ -1876,6 +1876,36 @@
           "--version"
         ]
       ]
+    },
+    "chapel-chpl": {
+      "build": [
+        "chpl",
+        "--fast",
+        "build/championship_generated.chpl",
+        "-o",
+        "build/champ-chapel"
+      ],
+      "run": [
+        "./build/champ-chapel"
+      ],
+      "versions": [
+        [
+          "chpl",
+          "--version"
+        ]
+      ]
+    },
+    "wren-wren": {
+      "run": [
+        "wren-exec",
+        "build/championship_generated.wren"
+      ],
+      "versions": [
+        [
+          "wren-exec",
+          "--version"
+        ]
+      ]
     }
   }
 }
