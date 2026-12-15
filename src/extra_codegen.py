@@ -184,10 +184,10 @@ def janet():
                 out.append(pad + f"(set {expr(left.strip())} {expr(right.strip())})")
         if blocks: raise ValueError("unclosed Janet block")
         out += [")", ""]
-    out.append("(def events @{" + " ".join(f":{x['id']} e_{x['id']}" for x in algorithms) + "})")
-    out += ['(def event (keyword (get *args* 1)))',
+    out.append("(def events @{" + " ".join(f'"{x["id"]}" e_{x["id"]}' for x in algorithms) + "})")
+    out += ['(def event (get events (get *args* 1)))',
             '(def n (scan-number (get *args* 2)))',
-            '(print ((get events event) n))', ""]
+            '(print (event n))', ""]
     return "\n".join(out)
 
 
@@ -195,18 +195,18 @@ def gleam_expr(node):
     if isinstance(node, ast.Constant) and isinstance(node.value, int): return str(node.value)
     if isinstance(node, ast.Name): return "s.n" if node.id == "n" else "s.v_" + node.id
     if isinstance(node, ast.Subscript):
-        return f"get(s.a_{node.value.id}, {gleam_expr(node.slice)} + 1)"
+        return f"get(s.a_{node.value.id}, {{ {gleam_expr(node.slice)} + 1 }})"
     if isinstance(node, ast.BinOp):
         op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "%"}[type(node.op)]
-        return f"({gleam_expr(node.left)} {op} {gleam_expr(node.right)})"
+        return f"{{ {gleam_expr(node.left)} {op} {gleam_expr(node.right)} }}"
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
-        return f"({gleam_expr(node.args[0])} / {gleam_expr(node.args[1])})"
+        return f"{{ {gleam_expr(node.args[0])} / {gleam_expr(node.args[1])} }}"
     if isinstance(node, ast.Compare) and len(node.ops) == 1:
         op = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}[type(node.ops[0])]
-        return f"({gleam_expr(node.left)} {op} {gleam_expr(node.comparators[0])})"
+        return f"{{ {gleam_expr(node.left)} {op} {gleam_expr(node.comparators[0])} }}"
     if isinstance(node, ast.BoolOp):
         op = " && " if isinstance(node.op, ast.And) else " || "
-        return "(" + op.join(gleam_expr(x) for x in node.values) + ")"
+        return "{ " + op.join(gleam_expr(x) for x in node.values) + " }"
     raise ValueError(ast.dump(node))
 
 
@@ -269,7 +269,7 @@ def gleam():
                     m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
                     name, start, stop = m.groups()
                     cond = add("")
-                    inc = add(update("v_" + name, f"(s.v_{name} + 1)", cond))
+                    inc = add(update("v_" + name, f"{{ s.v_{name} + 1 }}", cond))
                     entry = compile_block(body, inc)
                     nodes[cond] = f"case s.v_{name} < {expr(stop)} {{ True -> {call(entry)} False -> {call(nxt)} }}"
                     nxt = add(update("v_" + name, expr(start), cond)); continue
