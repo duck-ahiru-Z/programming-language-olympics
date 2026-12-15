@@ -1,0 +1,30 @@
+name: Visual Basic diagnostics
+on:
+  push:
+    branches: [debug/vbnet]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '8.0.408'
+      - run: |
+          python3 src/championship_codegen.py --target vb
+          dotnet build src/champ-vb.vbproj -c Release -o build/champ-vb
+      - run: |
+          python3 - <<'PY'
+          import json, subprocess
+          spec=json.load(open("src/championship.json"))
+          for event,sizes in spec["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  actual=subprocess.check_output(["dotnet","build/champ-vb/champ-vb.dll",*args],timeout=120)
+                  if actual != expected: raise SystemExit(f"{args}: {actual!r} != {expected!r}")
+          print("PASS Visual Basic .NET",flush=True)
+          PY
