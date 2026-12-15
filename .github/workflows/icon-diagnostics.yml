@@ -1,0 +1,27 @@
+name: Icon diagnostics
+on:
+  push:
+    branches: [debug/icon]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y icont iconx
+      - run: |
+          python3 src/championship_codegen.py --target icon
+          icont -o build/champ-icon build/championship_generated.icn
+      - run: |
+          python3 - <<'PY'
+          import json, subprocess
+          for event,sizes in json.load(open("src/championship.json"))["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  actual=subprocess.check_output(["build/champ-icon",*args],timeout=120)
+                  if actual != expected: raise SystemExit(f"{args}: {actual!r} != {expected!r}")
+          print("PASS Icon")
+          PY
