@@ -1,0 +1,32 @@
+name: Squirrel diagnostics
+on:
+  push:
+    branches: [debug/new-languages-audit]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install Squirrel
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y squirrel3
+          command -v squirrel
+      - name: Generate and check all cases
+        run: |
+          python3 src/squirrel_codegen.py build/championship.nut
+          python3 - <<'PY'
+          import json, subprocess
+          events=json.load(open("src/championship.json"))["events"]
+          for event, sizes in events.items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  p=subprocess.run(["squirrel","build/championship.nut",*args],capture_output=True,timeout=120)
+                  if p.returncode or p.stdout != expected:
+                      raise SystemExit(f"{args} stdout={p.stdout[-500:]!r} stderr={p.stderr[-1000:]!r} expected={expected!r}")
+          print("PASS Squirrel",len(events),"events")
+          PY
