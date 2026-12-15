@@ -6,7 +6,7 @@ if [[ ${1:-} == --install ]]; then
     echo 'Installation requires explicit university permission.' >&2; exit 2
   fi
   sudo apt-get update
-  sudo apt-get install --no-install-recommends -y python3 gcc g++ clang rustc nim gdc kotlin mono-mcs mono-runtime nodejs openjdk-17-jdk-headless golang-go time util-linux pypy3 ruby php-cli perl lua5.4 lua5.3
+  sudo apt-get install --no-install-recommends -y python3 gcc g++ clang rustc nim gdc kotlin mono-mcs mono-runtime gfortran scala gawk mawk nodejs openjdk-17-jdk-headless golang-go time util-linux pypy3 ruby php-cli perl lua5.4 lua5.3
 fi
 python3 - <<'PY'
 import json, shutil
