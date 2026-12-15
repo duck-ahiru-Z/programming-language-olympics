@@ -1,0 +1,27 @@
+name: Prolog diagnostics
+on:
+  push:
+    branches: [debug/algol]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y swi-prolog-nox
+      - run: |
+          python3 src/championship_codegen.py --target prolog
+          swipl -q -t halt -s build/championship_generated.pl
+      - run: |
+          python3 - <<'PY'
+          import json, subprocess
+          for event,sizes in json.load(open("src/championship.json"))["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  actual=subprocess.check_output(["swipl","-q","-s","build/championship_generated.pl","-g","main","-t","halt","--",*args],timeout=120)
+                  if actual != expected: raise SystemExit(f"{args}: {actual!r} != {expected!r}")
+          print("PASS SWI-Prolog")
+          PY
