@@ -1008,7 +1008,7 @@
         "ghc",
         "-O1",
         "-outputdir",
-        "build/champ-ghc",
+        "build",
         "build/Championship.hs",
         "-o",
         "build/champ-ghc-bin"
