@@ -1667,6 +1667,36 @@
           "--version"
         ]
       ]
+    },
+    "bash": {
+      "run": [
+        "bash",
+        "build/championship_bash.sh"
+      ],
+      "versions": [
+        [
+          "bash",
+          "--version"
+        ]
+      ]
+    },
+    "vlang": {
+      "build": [
+        "v",
+        "-prod",
+        "-o",
+        "build/champ-v",
+        "build/championship_generated.v"
+      ],
+      "run": [
+        "./build/champ-v"
+      ],
+      "versions": [
+        [
+          "v",
+          "version"
+        ]
+      ]
     }
   }
 }
