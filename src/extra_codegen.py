@@ -224,7 +224,8 @@ def gleam():
         '@external(erlang, "init", "get_plain_arguments") fn args() -> List(List(Int))',
         '@external(erlang, "unicode", "characters_to_binary") fn text(s: List(Int)) -> String',
         '@external(erlang, "erlang", "list_to_integer") fn number(s: List(Int)) -> Int',
-        '@external(erlang, "erlang", "display") fn display(n: Int) -> Bool',
+        '@external(erlang, "io", "put_chars") fn output(s: String) -> Nil',
+        '@external(erlang, "erlang", "integer_to_binary") fn decimal(n: Int) -> String',
         "fn make_buffer(n: Int) -> Buffer { buffer(case n { 0 -> 1 _ -> n }, []) }",
     ]
     for item in algorithms:
@@ -308,7 +309,7 @@ def gleam():
     out += ["pub fn main() {", "  let assert [event, n] = args()",
             "  let n = number(n)", "  let result = case text(event) {"]
     out += [f'    "{item["id"]}" -> e_{item["id"]}(n)' for item in algorithms]
-    out += ['    _ -> panic as "unknown event"', "  }", "  let _ = display(result)", "  Nil", "}", ""]
+    out += ['    _ -> panic as "unknown event"', "  }", '  let _ = output(decimal(result) <> "\\n")', "  Nil", "}", ""]
     return "\n".join(out)
 
 
