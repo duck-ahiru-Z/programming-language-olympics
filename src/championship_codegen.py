@@ -2734,7 +2734,8 @@ def render_forth():
     lines.append(": dispatch")
     lines.extend(f'  event-arg 2@ s" {x["id"]}" compare 0= if run_{x["id"]} exit then' for x in algorithms)
     lines.extend(['  true abort" unknown event" ;',
-                  "next-arg event-arg 2!", 'next-arg s>number? 0= abort" invalid size" drop input-n !',
+                  ': read-size next-arg s>number? 0= abort" invalid size" drop input-n ! ;',
+                  "next-arg event-arg 2! read-size",
                   "dispatch 0 .r cr bye", ""])
     return "\n".join(lines)
 
