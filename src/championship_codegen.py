@@ -4552,7 +4552,8 @@ def render_modula():
         rewritten=[]
         for line in out:
             rewritten.append(line)
-        lines.append(f"PROCEDURE {proc}(n: INTEGER): INTEGER;")
+        params="".join("; VAR A"+modula_name(v)+": Vec" for v in sorted(arrays))
+        lines.append(f"PROCEDURE {proc}(n: INTEGER{params}): INTEGER;")
         lines.append("VAR idx: INTEGER;")
         if variables:lines.append("    "+", ".join(modula_name(v) for v in sorted(variables))+": INTEGER;")
 
@@ -4572,7 +4573,9 @@ def render_modula():
                   "  END;",
                   "  found := FALSE; result := 0;"])
     for item,proc in zip(algorithms,names):
-        lines.append(f'  IF Equal(event, "{item["id"]}") THEN result := {proc}(n); found := TRUE END;')
+        arrays=sorted({m.group(1) for line in item["body"].splitlines() if (m:=re.match(r"\s*(?:array|byte)\s+(\w+)",line))})
+        args="".join(", A"+modula_name(v) for v in arrays)
+        lines.append(f'  IF Equal(event, "{item["id"]}") THEN result := {proc}(n{args}); found := TRUE END;')
     lines.extend(["  IF NOT found THEN HALT END;","  WriteInt(result, 0); WriteLn","END Championship.",""])
     return "\n".join(lines)
 
