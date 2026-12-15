@@ -1,0 +1,19 @@
+name: Haxe diagnostics
+on:
+  push:
+    branches: [debug/haxe]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y haxe neko
+      - run: |
+          python3 src/championship_codegen.py --target haxe
+          haxe -cp build -main Championship -neko build/test.n
+          echo "NEKO"; neko build/test.n rolling_hash 1000
+          echo "EVAL"; haxe -cp build --run Championship rolling_hash 1000
+          echo "REFERENCE"; python3 src/championship_impl.py rolling_hash 1000
+          sed -n '/function e_rolling_hash/,/^    }/p' build/Championship.hx
