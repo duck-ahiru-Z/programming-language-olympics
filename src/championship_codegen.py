@@ -3989,7 +3989,6 @@ def render_basic():
             raise ValueError("BASIC name collision: "+item["id"])
         lines.append(f"sub e_{item['id']}(n)")
         for v in sorted(variables): lines.append(f"  local v_{v}")
-        for v in sorted(arrays): lines.append(f"  local v_{v}()")
         indent,blocks,serial=1,[],0
         local_pos=len(lines)
         temps=[]
