@@ -1,0 +1,35 @@
+name: Ada and Racket diagnostics
+on:
+  push:
+    branches: [debug/ada]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y gnat racket lua5.1 lua5.2
+      - run: |
+          python3 src/championship_codegen.py --target ada
+          python3 src/championship_codegen.py --target racket
+          gnatmake -q -O2 -D build -o build/champ-ada-bin build/championship.adb
+          raco make build/championship_generated.rkt
+          python3 src/championship_codegen.py --target luajit
+          luac5.1 -p build/championship_generated.lua
+          luac5.2 -p build/championship_generated.lua
+      - run: |
+          python3 - <<'PY'
+          import json, subprocess
+          spec=json.load(open("src/championship.json"))
+          for name in ("ada-gnat","racket-cs","lua51","lua52"):
+              command=spec["languages"][name]["run"]
+              for event,sizes in spec["events"].items():
+                  for n in sizes:
+                      args=[event,str(n)]
+                      expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                      actual=subprocess.check_output([*command,*args])
+                      if actual != expected: raise SystemExit(f"{name} {args}: {actual!r} != {expected!r}")
+              print("PASS",name,flush=True)
+          PY
