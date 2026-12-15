@@ -1,0 +1,61 @@
+name: Compiler variants diagnostics
+on:
+  push:
+    branches: [debug/compiler-variants]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [tinygo, yaegi, chibicc, pcc]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Prepare compiler
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -eu
+          mkdir -p build
+          case "$VARIANT" in
+            tinygo)
+              curl -fL --retry 3 https://github.com/tinygo-org/tinygo/releases/download/v0.35.0/tinygo0.35.0.linux-amd64.tar.gz -o "$RUNNER_TEMP/tinygo.tar.gz"
+              tar -xzf "$RUNNER_TEMP/tinygo.tar.gz" -C "$RUNNER_TEMP"
+              "$RUNNER_TEMP/tinygo/bin/tinygo" build -o build/champ-tinygo src/championship.go
+              ;;
+            yaegi)
+              GOBIN="$RUNNER_TEMP" go install github.com/traefik/yaegi/cmd/yaegi@v0.16.1
+              ;;
+            chibicc)
+              git clone https://github.com/rui314/chibicc.git "$RUNNER_TEMP/chibicc"
+              git -C "$RUNNER_TEMP/chibicc" checkout 90d1f7f199cc55b13c7fdb5839d1409806633fdb
+              make -C "$RUNNER_TEMP/chibicc" -j 2
+              "$RUNNER_TEMP/chibicc/chibicc" -o build/champ-chibicc src/championship.c
+              ;;
+            pcc)
+              sudo apt-get update
+              sudo apt-get install --no-install-recommends -y pcc
+              pcc -O -o build/champ-pcc src/championship.c
+              ;;
+          esac
+      - name: Check all cases
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, os
+          v=os.environ["VARIANT"]
+          cmd=[os.environ["RUNNER_TEMP"]+"/yaegi","run","src/championship.go"] if v=="yaegi" else ["./build/champ-"+v]
+          spec=json.load(open("src/championship.json"))
+          for event,sizes in spec["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  p=subprocess.run([*cmd,*args],capture_output=True,timeout=120)
+                  if p.returncode or p.stdout != expected:
+                      raise SystemExit(f"{v} {args}: stdout={p.stdout[-1000:]!r}, stderr={p.stderr[-2000:]!r}, expected={expected!r}")
+          print("PASS",v,flush=True)
+          PY
