@@ -4,7 +4,7 @@
 
 ## 現在の状態
 
-- 本大会候補: 51競技、60言語・93処理系（Bash、V、LiveScript、Fennel、Modula-2を追加）
+- 本大会候補: 51競技、60言語・96処理系（Bash、V、LiveScript、Fennel、Modula-2を追加）
 - 正式計測: **未実施**
 - 公開ランキング: なし。CIの動作確認を性能順位として掲載しません。
 - 60言語・100処理系の目標には未到達
@@ -66,3 +66,5 @@ python3 runner.py --rounds 5 --out /mnt/h/language-olympics-results/pilot-01
 LiveScript 1.6、Fennel 1.5.3、GNU Modula-2 13、Deno 2.2.7、QuickJS NG 0.8.0 を検証対象に追加しました。Fennel は `fennel` と `lua5.4`、LiveScript は `lsc` と `node`、QuickJS は `qjs` を PATH に用意してください。V は 0.4.12、Deno は 2.2.7 を CI で使用します。ツールの導入は大学の利用規則を確認してから行ってください。
 
 C/PCC、C/chibicc、Go/GCC Go、Go/TinyGo を追加しました。chibicc は CI でコミット `90d1f7f199cc55b13c7fdb5839d1409806633fdb`、TinyGo は 0.35.0 と Go 1.23.6 を使用します。大学VMでは対応するツールを許可された方法で PATH に用意してください。chibicc のバージョン表示はヘルプ出力を記録します。
+
+JavaScriptCore、SpiderMonkey、mruby を追加しました。mruby は大きな配列の実装上限に対応するため、32768要素を超える配列を4096要素単位で確保します。この違いは測定結果の解釈時に考慮してください。
