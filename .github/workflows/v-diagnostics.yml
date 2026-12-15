@@ -13,7 +13,7 @@ jobs:
       - uses: vlang/setup-v@663cc08827d1fc0532ee755b4dedbb183c11d06a
         with:
           version: '0.4.12'
-          token: ''
+          token: ${{ github.token }}
           cache: false
       - run: |
           python3 src/championship_codegen.py --target v
