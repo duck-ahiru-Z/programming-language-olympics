@@ -1434,6 +1434,61 @@
           "--version"
         ]
       ]
+    },
+    "lisp-abcl": {
+      "run": [
+        "abcl",
+        "--noinform",
+        "--noinit",
+        "--batch",
+        "--load",
+        "build/championship_generated.lisp",
+        "--"
+      ],
+      "versions": [
+        [
+          "abcl",
+          "--version"
+        ]
+      ]
+    },
+    "c-zig": {
+      "build": [
+        "zig",
+        "cc",
+        "-O2",
+        "src/championship.c",
+        "-o",
+        "build/champ-c-zig"
+      ],
+      "run": [
+        "./build/champ-c-zig"
+      ],
+      "versions": [
+        [
+          "zig",
+          "version"
+        ]
+      ]
+    },
+    "cpp-zig": {
+      "build": [
+        "zig",
+        "c++",
+        "-O2",
+        "src/championship.cpp",
+        "-o",
+        "build/champ-cpp-zig"
+      ],
+      "run": [
+        "./build/champ-cpp-zig"
+      ],
+      "versions": [
+        [
+          "zig",
+          "version"
+        ]
+      ]
     }
   }
 }
