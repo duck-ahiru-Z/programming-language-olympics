@@ -1,0 +1,98 @@
+name: New language diagnostics
+on:
+  push:
+    branches: [debug/new-languages-audit]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [vala, odin, chapel, wren, janet, gleam]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      LANGUAGE: ${{ matrix.language }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Prepare compiler
+        run: |
+          set -eu
+          mkdir -p build "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+          case "$LANGUAGE" in
+            vala)
+              sudo apt-get update
+              sudo apt-get install --no-install-recommends -y valac libglib2.0-dev
+              ;;
+            odin)
+              curl -fL --retry 3 https://github.com/odin-lang/Odin/releases/download/dev-2026-12/odin-linux-amd64-dev-2026-12.tar.gz -o "$RUNNER_TEMP/odin.tar.gz"
+              mkdir "$RUNNER_TEMP/odin"
+              tar -xzf "$RUNNER_TEMP/odin.tar.gz" -C "$RUNNER_TEMP/odin"
+              find "$RUNNER_TEMP/odin" -type f -name odin -exec chmod +x {} \;
+              echo "ODIN=$(find "$RUNNER_TEMP/odin" -type f -name odin | head -1)" >> "$GITHUB_ENV"
+              ;;
+            chapel)
+              curl -fL --retry 3 https://github.com/chapel-lang/chapel/releases/download/2.11.0/chapel-2.11.0-1.ubuntu24.amd64.deb -o "$RUNNER_TEMP/chapel.deb"
+              sudo apt-get update
+              sudo apt-get install --no-install-recommends -y "$RUNNER_TEMP/chapel.deb"
+              ;;
+            wren)
+              git clone --recursive https://github.com/wren-lang/wren-cli.git "$RUNNER_TEMP/wren"
+              git -C "$RUNNER_TEMP/wren" checkout 18553636618a4d33f10af9b5ab92da6431784a8c
+              git -C "$RUNNER_TEMP/wren" submodule update --init --recursive
+              make -C "$RUNNER_TEMP/wren/projects/make" -j 2
+              cp "$(find "$RUNNER_TEMP/wren" -type f -name wren_cli | head -1)" "$RUNNER_TEMP/tools/wren"
+              ;;
+            janet)
+              curl -fL --retry 3 https://github.com/janet-lang/janet/releases/download/v1.43.1/janet-v1.43.1-linux-x64.tar.gz -o "$RUNNER_TEMP/janet.tar.gz"
+              mkdir "$RUNNER_TEMP/janet"
+              tar -xzf "$RUNNER_TEMP/janet.tar.gz" -C "$RUNNER_TEMP/janet"
+              cp "$(find "$RUNNER_TEMP/janet" -type f -name janet | head -1)" "$RUNNER_TEMP/tools/janet"
+              ;;
+            gleam)
+              sudo apt-get update
+              sudo apt-get install --no-install-recommends -y erlang-base erlang-dev
+              curl -fL --retry 3 https://github.com/gleam-lang/gleam/releases/download/v1.19.2/gleam-v1.19.2-x86_64-unknown-linux-musl.tar.gz -o "$RUNNER_TEMP/gleam.tar.gz"
+              tar -xzf "$RUNNER_TEMP/gleam.tar.gz" -C "$RUNNER_TEMP/tools"
+              ;;
+          esac
+      - name: Generate and compile
+        run: |
+          python3 src/extra_codegen.py "$LANGUAGE" "build/championship.$LANGUAGE"
+          case "$LANGUAGE" in
+            vala) valac -o build/champ-vala build/championship.vala ;;
+            odin) "$ODIN" build build/championship.odin -file -out:build/champ-odin -o:speed ;;
+            chapel) chpl --fast build/championship.chapel -o build/champ-chapel ;;
+            wren|janet) true ;;
+            gleam)
+              mkdir -p build/gleam-project/src
+              printf 'name = "championship"\nversion = "1.0.0"\ntarget = "erlang"\n' > build/gleam-project/gleam.toml
+              cp build/championship.gleam build/gleam-project/src/championship.gleam
+              cd build/gleam-project
+              gleam build
+              ;;
+          esac
+      - name: Compare every registered case
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          language=os.environ["LANGUAGE"]
+          commands={
+              "vala":["./build/champ-vala"], "odin":["./build/champ-odin"],
+              "chapel":["./build/champ-chapel"], "wren":["wren","build/championship.wren"],
+              "janet":["janet","build/championship.janet"],
+              "gleam":["erl","+S","1:1","+A","1","-noshell","-pa",
+                       "build/gleam-project/build/dev/erlang/championship/ebin",
+                       "-eval","championship:main(), halt().","-extra"]}
+          spec=json.load(open("src/championship.json"))
+          for event,sizes in spec["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  p=subprocess.run([*commands[language],*args],capture_output=True,timeout=120)
+                  if p.returncode or p.stdout != expected:
+                      raise SystemExit(f"{language} {args}: stdout={p.stdout[-1000:]!r}, stderr={p.stderr[-2000:]!r}, expected={expected!r}")
+          print("PASS",language,flush=True)
+          PY
