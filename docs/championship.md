@@ -2,7 +2,7 @@
 
 ## 現在の規模
 
-51種目、60言語・89処理系を登録しています。Scheme、Clojure、Swift、DartはCIで全ケースを照合します。各エントリーのソース対応数と検証状態は次のコマンドで集計できます。
+51種目、60言語・93処理系を登録しています。Scheme、Clojure、Swift、DartはCIで全ケースを照合します。各エントリーのソース対応数と検証状態は次のコマンドで集計できます。
 
 ```bash
 python3 scripts/catalog.py
@@ -65,3 +65,5 @@ BASIC / Yabasic、Objective-C / Clang、Scheme / MIT Scheme、Visual Basic .NET�
 PostScript / Ghostscript、Emacs Lisp、CoffeeScript、TypeScript、Chicken Scheme、JRuby を追加しました。生成元と全登録サイズの検証をCIに含めます。
 
 LiveScript 1.6、Fennel 1.5.3、GNU Modula-2 13、Deno 2.2.7、QuickJS NG 0.8.0 を検証対象に追加しました。Fennel は `fennel` と `lua5.4`、LiveScript は `lsc` と `node`、QuickJS は `qjs` を PATH に用意してください。V は 0.4.12、Deno は 2.2.7 を CI で使用します。ツールの導入は大学の利用規則を確認してから行ってください。
+
+C/PCC、C/chibicc、Go/GCC Go、Go/TinyGo を追加しました。chibicc は CI でコミット `90d1f7f199cc55b13c7fdb5839d1409806633fdb`、TinyGo は 0.35.0 と Go 1.23.6 を使用します。大学VMでは対応するツールを許可された方法で PATH に用意してください。chibicc のバージョン表示はヘルプ出力を記録します。
