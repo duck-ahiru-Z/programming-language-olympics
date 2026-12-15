@@ -96,6 +96,19 @@ jobs:
           cp "$(find "$RUNNER_TEMP/wren" -type f -name wren_cli | head -1)" "$RUNNER_TEMP/wren-cli"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           mv "$RUNNER_TEMP/wren-cli" "$RUNNER_TEMP/wren-exec"
+      - name: Install Odin and Janet
+        run: |
+          curl -fL --retry 3 https://github.com/odin-lang/Odin/releases/download/dev-2026-12/odin-linux-amd64-dev-2026-12.tar.gz -o "$RUNNER_TEMP/odin.tar.gz"
+          mkdir "$RUNNER_TEMP/odin"
+          tar -xzf "$RUNNER_TEMP/odin.tar.gz" -C "$RUNNER_TEMP/odin"
+          odin_bin="$(find "$RUNNER_TEMP/odin" -type f -name odin | head -1)"
+          chmod +x "$odin_bin"
+          echo "$(dirname "$odin_bin")" >> "$GITHUB_PATH"
+          curl -fL --retry 3 https://github.com/janet-lang/janet/releases/download/v1.43.1/janet-v1.43.1-linux-x64.tar.gz -o "$RUNNER_TEMP/janet.tar.gz"
+          mkdir "$RUNNER_TEMP/janet"
+          tar -xzf "$RUNNER_TEMP/janet.tar.gz" -C "$RUNNER_TEMP/janet"
+          cp "$(find "$RUNNER_TEMP/janet" -type f -name janet | head -1)" "$RUNNER_TEMP/janet-bin"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Compile and behavior-check participants

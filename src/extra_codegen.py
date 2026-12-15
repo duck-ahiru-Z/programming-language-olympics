@@ -82,6 +82,8 @@ def c_family(target):
                         if target == "odin": line = f"{name} := {value}"
                         elif target == "chapel": line = f"var {name}: int = {value};"
                         else: line = f"var {name} = {value}"
+        if target == "odin" and line.startswith("while ("):
+            line = "for " + line[len("while "):]
         if target in ("odin", "wren"):
             line = line.removesuffix(";")
         result.append(pad + line)
@@ -105,5 +107,90 @@ def c_family(target):
                           f' (event == "{e}") {{ System.print(Championship.e_{e}(n)) }}')
         result += [""]
     return "\n".join(result)
+
+
+def janet_expr(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return "n" if node.id == "n" else "v_" + node.id
+    if isinstance(node, ast.Subscript):
+        return f"(get v_{node.value.id} {janet_expr(node.slice)})"
+    if isinstance(node, ast.BinOp):
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Mod: "mod"}[type(node.op)]
+        return f"({op} {janet_expr(node.left)} {janet_expr(node.right)})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return f"(math/floor (/ {janet_expr(node.args[0])} {janet_expr(node.args[1])}))"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        a, b = janet_expr(node.left), janet_expr(node.comparators[0])
+        if isinstance(node.ops[0], ast.NotEq): return f"(not (= {a} {b}))"
+        op = {ast.Eq: "=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}[type(node.ops[0])]
+        return f"({op} {a} {b})"
+    if isinstance(node, ast.BoolOp):
+        op = "and" if isinstance(node.op, ast.And) else "or"
+        return f"({op} " + " ".join(janet_expr(x) for x in node.values) + ")"
+    raise ValueError(ast.dump(node))
+
+
+def janet():
+    algorithms = json.loads(cg.DSL_PATH.read_text())
+    expr = lambda s: janet_expr(cg.parse_dsl_expression(s))
+    out = []
+    for item in algorithms:
+        body = [s.strip() for s in item["body"].splitlines() if s.strip()]
+        names = set()
+        for line in body:
+            m = re.match(r"(array|byte|let|for)\s+(\w+)", line)
+            if m: names.add(m.group(2))
+        out.append(f"(defn e_{item['id']} [n]")
+        out += [f"  (var v_{name} 0)" for name in sorted(names)]
+        depth, blocks = 1, []
+        for line in body:
+            pad = "  " * depth
+            if line == "end":
+                kind, name = blocks.pop()
+                if kind == "for": out.append(pad + f"(set v_{name} (+ v_{name} 1))")
+                depth -= 1
+                out.append("  " * depth + ("))" if kind == "if" else ")"))
+                continue
+            if line == "else":
+                out.append("  " * (depth - 1) + ") (do")
+                continue
+            m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if m:
+                _, name, size = m.groups()
+                out.append(pad + f"(set v_{name} (array/new-filled {expr(size)} 0))")
+                continue
+            m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if m:
+                name, start, end = m.groups()
+                out.append(pad + f"(set v_{name} {expr(start)})")
+                out.append(pad + f"(while (< v_{name} {expr(end)})")
+                blocks.append(("for", name)); depth += 1
+                continue
+            m = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if m:
+                kind, cond = m.groups()
+                out.append(pad + (f"(if {expr(cond)} (do" if kind == "if" else f"(while {expr(cond)}"))
+                blocks.append((kind, None)); depth += 1
+                continue
+            if line.startswith("return "):
+                out.append(pad + expr(line[7:]))
+                continue
+            if line.startswith("let "): line = line[4:]
+            left, right = line.split("=", 1)
+            m = re.fullmatch(r"(\w+)\[(.+)\]", left.strip())
+            if m:
+                out.append(pad + f"(put v_{m.group(1)} {expr(m.group(2))} {expr(right.strip())})")
+            else:
+                out.append(pad + f"(set {expr(left.strip())} {expr(right.strip())})")
+        if blocks: raise ValueError("unclosed Janet block")
+        out += [")", ""]
+    out.append("(def events @{" + " ".join(f'"{x["id"]}" e_{x["id"]}' for x in algorithms) + "})")
+    out += ['(defn main [& args]',
+            '  (def event (get events (get args 1)))',
+            '  (def n (scan-number (get args 2)))',
+            '  (print (event n)))', ""]
+    return "\n".join(out)
 
 
