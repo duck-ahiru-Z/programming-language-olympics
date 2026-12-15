@@ -2590,15 +2590,389 @@ def render_racket():
     return "#lang racket/base\n" + source.replace(original,
         "(define args (vector->list (current-command-line-arguments)))")
 
+
+def forth_expression(node, scopes):
+    def value(n):
+        return forth_expression(n, scopes)
+    def lookup(name):
+        for scope in reversed(scopes):
+            if name in scope:
+                return scope[name]
+        raise ValueError("unknown Forth variable " + name)
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return "input-n @" if node.id == "n" else lookup(node.id)[0] + " @"
+    if isinstance(node, ast.Subscript):
+        key, kind = lookup(node.value.id)
+        if kind != "array":
+            raise ValueError("expected Forth array")
+        return f"{value(node.slice)} cells {key} @ + @"
+    if isinstance(node, ast.BinOp):
+        op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*", ast.Mod:"modp"}.get(type(node.op))
+        if op:
+            return f"{value(node.left)} {value(node.right)} {op}"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return f"{value(node.args[0])} {value(node.args[1])} divi"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq:"=", ast.NotEq:"<>", ast.Lt:"<", ast.LtE:"<=",
+              ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+        if op:
+            return f"{value(node.left)} {value(node.comparators[0])} {op}"
+    if isinstance(node, ast.BoolOp):
+        parts = [value(v) for v in node.values]
+        result = parts[-1]
+        for part in reversed(parts[:-1]):
+            result = (f"{part} if {result} else false then" if isinstance(node.op, ast.And)
+                      else f"{part} if true else {result} then")
+        return result
+    raise ValueError("unsupported Forth expression: " + ast.dump(node))
+
+def render_forth():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["variable input-n", "2variable event-arg",
+             ": divi ( a b -- q ) >r s>d r> sm/rem nip ;",
+             ": modp ( a b -- r ) >r r@ mod r@ + r> mod ;"]
+    for item in algorithms:
+        scopes, blocks, declarations, arrays = [{}], [], [], []
+        serial = 0
+        body = []
+        def expr(text):
+            return forth_expression(parse_dsl_expression(text), scopes)
+        def declare(name, kind):
+            nonlocal serial
+            serial += 1
+            key = f"v_{item['id']}_{serial}"
+            scopes[-1][name] = (key, kind)
+            declarations.append("variable " + key)
+            if kind == "array":
+                arrays.append(key)
+            return key
+        def lookup(name):
+            for scope in reversed(scopes):
+                if name in scope:
+                    return scope[name]
+            raise ValueError("unknown Forth assignment " + name)
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                kind, key = blocks.pop()
+                if kind == "for":
+                    body.extend([f"1 {key} +!", "repeat"])
+                elif kind == "while":
+                    body.append("repeat")
+                else:
+                    body.append("then")
+                scopes.pop()
+                continue
+            if line == "else":
+                scopes.pop()
+                scopes.append({})
+                body.append("else")
+                continue
+            m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if m:
+                _, name, size = m.groups()
+                size = expr(size)
+                key = declare(name, "array")
+                body.extend([f"{key} @ ?dup if free throw then",
+                             f"{size} cells allocate throw dup {size} cells erase {key} !"])
+                continue
+            m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if m:
+                name, start, stop = m.groups()
+                start = expr(start)
+                scopes.append({})
+                key = declare(name, "scalar")
+                body.extend([f"{start} {key} !", f"begin {key} @ {expr(stop)} < while"])
+                blocks.append(("for", key))
+                continue
+            m = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if m:
+                kind, cond = m.groups()
+                condition = expr(cond)
+                body.append(f"{condition} if" if kind == "if" else f"begin {condition} while")
+                scopes.append({})
+                blocks.append((kind, None))
+                continue
+            if line.startswith("return "):
+                body.append(expr(line[7:]) + " exit")
+            elif line.startswith("let "):
+                name, val = line[4:].split("=", 1)
+                val = expr(val.strip())
+                key = declare(name.strip(), "scalar")
+                body.append(f"{val} {key} !")
+            else:
+                left, right = line.split("=", 1)
+                val = expr(right.strip())
+                left = left.strip()
+                m = re.fullmatch(r"(\w+)\[(.+)\]", left)
+                if m:
+                    key, kind = lookup(m.group(1))
+                    if kind != "array":
+                        raise ValueError("expected Forth array")
+                    body.append(f"{val} {expr(m.group(2))} cells {key} @ + !")
+                else:
+                    key, kind = lookup(left)
+                    body.append(f"{val} {key} !")
+        if blocks:
+            raise ValueError("unclosed Forth block")
+        lines.extend(declarations)
+        lines.append(f": e_{item['id']}")
+        lines.extend("  " + x for x in body)
+        lines.extend(['  true abort" missing return" ;',
+                      f": run_{item['id']}"])
+        lines.extend(f"  0 {key} !" for key in arrays)
+        lines.append(f"  e_{item['id']}")
+        lines.extend(f"  {key} @ ?dup if free throw then" for key in arrays)
+        lines.append("  ;")
+    lines.append(": dispatch")
+    lines.extend(f'  event-arg 2@ s" {x["id"]}" compare 0= if run_{x["id"]} exit then' for x in algorithms)
+    lines.extend(['  true abort" unknown event" ;',
+                  "next-arg event-arg 2!", 'next-arg s>number? 0= abort" invalid size" drop input-n !',
+                  "dispatch 0 .r cr bye", ""])
+    return "\n".join(lines)
+
+
+def octave_expression(node, scopes):
+    def value(n):
+        return octave_expression(n, scopes)
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        if node.id == "n":
+            return "n"
+        for scope in reversed(scopes):
+            if node.id in scope:
+                return scope[node.id]
+        raise ValueError("unknown Octave variable " + node.id)
+    if isinstance(node, ast.Subscript):
+        return f"{value(node.value)}(({value(node.slice)}) + 1)"
+    if isinstance(node, ast.BinOp):
+        a, b = value(node.left), value(node.right)
+        if isinstance(node.op, ast.Mod):
+            return f"mod({a}, {b})"
+        op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return f"fix(({value(node.args[0])}) / ({value(node.args[1])}))"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq:"==", ast.NotEq:"~=", ast.Lt:"<", ast.LtE:"<=",
+              ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+        if op:
+            return f"({value(node.left)} {op} {value(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        op = " && " if isinstance(node.op, ast.And) else " || "
+        return "(" + op.join(value(v) for v in node.values) + ")"
+    raise ValueError("unsupported Octave expression: " + ast.dump(node))
+
+def render_octave():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ["1;"]
+    for item in algorithms:
+        lines.append(f"function result = e_{item['id']}(n)")
+        scopes, blocks, serial, indent = [{}], [], 0, 1
+        def expr(s):
+            return octave_expression(parse_dsl_expression(s), scopes)
+        def declare(name):
+            nonlocal serial
+            serial += 1
+            key = f"v_{name}_{serial}"
+            scopes[-1][name] = key
+            return key
+        def emit(s):
+            lines.append("  " * indent + s)
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                kind, key = blocks.pop()
+                if kind == "for":
+                    emit(f"{key} = {key} + 1;")
+                scopes.pop()
+                indent -= 1
+                emit("end")
+                continue
+            if line == "else":
+                scopes.pop()
+                scopes.append({})
+                lines.append("  " * (indent - 1) + "else")
+                continue
+            m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if m:
+                _, name, size = m.groups()
+                size = expr(size)
+                emit(f"{declare(name)} = zeros(1, {size});")
+                continue
+            m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if m:
+                name, start, stop = m.groups()
+                start = expr(start)
+                scopes.append({})
+                key = declare(name)
+                emit(f"{key} = {start};")
+                emit(f"while {key} < {expr(stop)}")
+                blocks.append(("for", key))
+                indent += 1
+                continue
+            m = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if m:
+                kind, condition = m.groups()
+                emit(f"{kind} {expr(condition)}")
+                scopes.append({})
+                blocks.append((kind, None))
+                indent += 1
+                continue
+            if line.startswith("return "):
+                emit(f"result = {expr(line[7:])};")
+                emit("return;")
+            elif line.startswith("let "):
+                name, val = line[4:].split("=", 1)
+                val = expr(val.strip())
+                emit(f"{declare(name.strip())} = {val};")
+            else:
+                left, right = line.split("=", 1)
+                emit(f"{expr(left.strip())} = {expr(right.strip())};")
+        if blocks:
+            raise ValueError("unclosed Octave block")
+        lines.extend(["endfunction", ""])
+    lines.extend(["args = argv();", "n = str2double(args{2});", "switch args{1}"])
+    lines.extend(f"  case '{x['id']}', result = e_{x['id']}(n);" for x in algorithms)
+    lines.extend(["  otherwise, error('unknown event');", "endswitch", "printf('%.0f\\n', result);", ""])
+    return "\n".join(lines)
+
+def crystal_expression(node, scopes):
+    def value(n):
+        return crystal_expression(n, scopes)
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return f"{node.value}_i64"
+    if isinstance(node, ast.Name):
+        if node.id == "n":
+            return "n"
+        for scope in reversed(scopes):
+            if node.id in scope:
+                return scope[node.id]
+        raise ValueError("unknown Crystal variable " + node.id)
+    if isinstance(node, ast.Subscript):
+        return f"{value(node.value)}[{value(node.slice)}]"
+    if isinstance(node, ast.BinOp):
+        a, b = value(node.left), value(node.right)
+        if isinstance(node.op, ast.Mod):
+            return f"({a} % {b})"
+        op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return f"({value(node.args[0])}).tdiv({value(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq:"==", ast.NotEq:"~=", ast.Lt:"<", ast.LtE:"<=",
+              ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+        if op:
+            return f"({value(node.left)} {op} {value(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        op = " && " if isinstance(node.op, ast.And) else " || "
+        return "(" + op.join(value(v) for v in node.values) + ")"
+    raise ValueError("unsupported Crystal expression: " + ast.dump(node))
+
+
+def render_crystal():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = []
+    for item in algorithms:
+        lines.append(f"def e_{item['id']}(n : Int64) : Int64")
+        scopes, blocks, serial, indent = [{}], [], 0, 1
+        def expr(s):
+            return crystal_expression(parse_dsl_expression(s), scopes)
+        def declare(name):
+            nonlocal serial
+            serial += 1
+            key = f"v_{name}_{serial}"
+            scopes[-1][name] = key
+            return key
+        def emit(s):
+            lines.append("  " * indent + s)
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                kind, key = blocks.pop()
+                if kind == "for":
+                    emit(f"{key} += 1_i64")
+                scopes.pop()
+                indent -= 1
+                emit("end")
+                continue
+            if line == "else":
+                scopes.pop()
+                scopes.append({})
+                lines.append("  " * (indent - 1) + "else")
+                continue
+            m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if m:
+                _, name, size = m.groups()
+                size = expr(size)
+                emit(f"{declare(name)} = Array(Int64).new({size}, 0_i64)")
+                continue
+            m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if m:
+                name, start, stop = m.groups()
+                start = expr(start)
+                scopes.append({})
+                key = declare(name)
+                emit(f"{key} = {start}")
+                emit(f"while {key} < {expr(stop)}")
+                blocks.append(("for", key))
+                indent += 1
+                continue
+            m = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if m:
+                kind, condition = m.groups()
+                emit(f"{kind} {expr(condition)}")
+                scopes.append({})
+                blocks.append((kind, None))
+                indent += 1
+                continue
+            if line.startswith("return "):
+                emit(f"return {expr(line[7:])}")
+            elif line.startswith("let "):
+                name, val = line[4:].split("=", 1)
+                val = expr(val.strip())
+                emit(f"{declare(name.strip())} = {val}")
+            else:
+                left, right = line.split("=", 1)
+                emit(f"{expr(left.strip())} = {expr(right.strip())}")
+        if blocks:
+            raise ValueError("unclosed Crystal block")
+        lines.extend(["end", ""])
+    lines.extend(["n = ARGV[1].to_i64", "result = case ARGV[0]"])
+    lines.extend(f'when "{x["id"]}" then e_{x["id"]}(n)' for x in algorithms)
+    lines.extend(['else raise "unknown event"', "end", "puts result", ""])
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket", "forth", "octave", "crystal"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt","forth":"championship_generated.fsorth","octave":"championship_generated.m","crystal":"championship_generated.cr"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket,"forth":render_forth,"octave":render_octave,"crystal":render_crystal}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
