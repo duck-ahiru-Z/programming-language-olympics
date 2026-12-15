@@ -4544,7 +4544,7 @@ def render_fennel():
         body=[l.strip() for l in item["body"].splitlines() if l.strip()]
         arrays,variables=set(),set()
         for line in body:
-            m=re.match(r"(array|byte|let|for)\\s+(\\w+)",line)
+            m=re.match(r"(array|byte|let|for)\s+(\w+)",line)
             if m:(arrays if m.group(1) in ("array","byte") else variables).add(m.group(2))
         if arrays&variables or "n" in arrays|variables:raise ValueError("Fennel name collision")
         lines.append(f"(fn e_{item['id']} [n]")
@@ -4560,18 +4560,18 @@ def render_fennel():
                 depth-=1;lines.append("  "*depth+"))");continue
             if line=="else":
                 lines.append("  "*(depth-1)+") (do");continue
-            m=re.fullmatch(r"(array|byte)\\s+(\\w+)\\s+(.+)",line)
+            m=re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)",line)
             if m:
                 _,name,size=m.groups()
                 lines.append(pad+f"(set v_{name} {{}})")
                 lines.append(pad+f"(for [idx 0 (- {expr(size)} 1)] (tset v_{name} idx 0))");continue
-            m=re.fullmatch(r"for\\s+(\\w+)\\s+(.+?)\\s*;\\s*(.+)",line)
+            m=re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)",line)
             if m:
                 name,start,stop=m.groups()
                 lines.append(pad+f"(set v_{name} {expr(start)})")
                 lines.append(pad+f"(while (< v_{name} {expr(stop)}) (do")
                 blocks.append(("for",name));depth+=1;continue
-            m=re.fullmatch(r"(if|while)\\s+(.+)",line)
+            m=re.fullmatch(r"(if|while)\s+(.+)",line)
             if m:
                 kind,test=m.groups()
                 lines.append(pad+(f"(if {expr(test)} (do" if kind=="if" else f"(while {expr(test)} (do"))
@@ -4580,17 +4580,17 @@ def render_fennel():
                 lines.append(pad+f"(error [{expr(line[7:])}] 0)");continue
             if line.startswith("let "):line=line[4:]
             a,b=line.split("=",1)
-            sub=re.fullmatch(r"(\\w+)\\[(.+)\\]",a.strip())
+            sub=re.fullmatch(r"(\w+)\[(.+)\]",a.strip())
             if sub:
                 name,index=sub.groups()
                 lines.append(pad+f"(tset v_{name} {expr(index)} {expr(b.strip())})")
             else:lines.append(pad+f"(set {expr(a.strip())} {expr(b.strip())})")
         if blocks:raise ValueError("unclosed Fennel block")
         # Close the two forms opened for each conditional and loop.
-        lines.extend(["    nil)))]","    (if ok result (if (= (type result) \"table\") (. result 1) (error result))))))",""])
+        lines.extend(["    nil))]","    (if ok result (if (= (type result) \"table\") (. result 1) (error result)))))",""])
     lines.append("(local events {"+" ".join(f":{x['id']} e_{x['id']}" for x in algorithms)+"})")
     lines.extend(["(print ((. events (. arg 1)) (tonumber (. arg 2))))",""])
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def main():
