@@ -1,0 +1,49 @@
+name: Pike and Ring diagnostics
+on:
+  push:
+    branches: [debug/next-languages]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [pike, ring]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LANGUAGE: ${{ matrix.language }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Prepare runtime
+        run: |
+          set -eu
+          if [ "$LANGUAGE" = pike ]; then
+            sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+            sudo apt-get install --no-install-recommends -y pike8.0-core
+            command -v pike8.0
+          else
+            git clone --depth 1 --branch v1.27 https://github.com/ring-lang/ring.git "$RUNNER_TEMP/ring-src"
+            mkdir -p "$RUNNER_TEMP/ring-src/lib" "$RUNNER_TEMP/ring-src/bin"
+            cd "$RUNNER_TEMP/ring-src/language/src"
+            sed -n '/^gcc -c /p; /^gcc -shared /p' ../build/buildgcc.sh | sh -e
+            gcc -O2 -rdynamic ring.c -o "$RUNNER_TEMP/ring-src/bin/ring" -L "$RUNNER_TEMP/ring-src/lib" -lring -Wl,-rpath,'$ORIGIN/../lib' -I ../include
+            echo "$RUNNER_TEMP/ring-src/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Generate and compare
+        run: |
+          python3 src/next_codegen.py "$LANGUAGE" "build/championship.$LANGUAGE"
+          python3 - <<'PY'
+          import json, os, subprocess
+          lang=os.environ["LANGUAGE"]
+          cmd=["pike8.0" if lang == "pike" else "ring", "build/championship."+lang]
+          for event, sizes in json.load(open("src/championship.json"))["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  p=subprocess.run([*cmd,*args],capture_output=True,timeout=120)
+                  if p.returncode or p.stdout != expected:
+                      raise SystemExit(f"{lang} {args}: stdout={p.stdout[-500:]!r} stderr={p.stderr[-1500:]!r} expected={expected!r}")
+          print("PASS",lang)
+          PY
