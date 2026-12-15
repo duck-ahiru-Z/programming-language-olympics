@@ -4552,7 +4552,7 @@ def render_modula():
         rewritten=[]
         for line in out:
             rewritten.append(line)
-        params="".join("; VAR A"+modula_name(v)+": Vec" for v in sorted(arrays))
+        params="".join("; VAR A"+modula_name(v)+": ARRAY OF INTEGER" for v in sorted(arrays))
         lines.append(f"PROCEDURE {proc}(n: INTEGER{params}): INTEGER;")
         lines.append("VAR idx: INTEGER;")
         if variables:lines.append("    "+", ".join(modula_name(v) for v in sorted(variables))+": INTEGER;")
