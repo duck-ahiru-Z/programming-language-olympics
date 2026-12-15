@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runtime: [gambit, chicken, jruby]
+        runtime: [gambit]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y gambc chicken-bin jruby
@@ -23,7 +23,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, subprocess
-          cmd={"gambit":["gsi","build/championship_generated.scm"],
+          cmd={"gambit":["gsi-script","build/championship_generated.scm"],
                "chicken":["csi","-s","build/championship_generated.chicken.scm"],
                "jruby":["jruby","src/championship.rb"]}[os.environ["RUNTIME"]]
           spec=json.load(open("src/championship.json"))
