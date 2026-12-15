@@ -1536,15 +1536,243 @@ def render_swift_dart(target):
                       "    print(result);", "}", ""])
     return "\n".join(lines)
 
+
+def julia_value(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return "n" if node.id == "n" else "v_" + node.id
+    if isinstance(node, ast.Subscript):
+        return f"v_{node.value.id}[({julia_value(node.slice)}) + 1]"
+    if isinstance(node, ast.BinOp):
+        a, b = julia_value(node.left), julia_value(node.right)
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+        if isinstance(node.op, ast.Mod):
+            return f"mod({a}, {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div" and len(node.args) == 2:
+        return f"div({julia_value(node.args[0])}, {julia_value(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=",
+              ast.Gt: ">", ast.GtE: ">="}.get(type(node.ops[0]))
+        if op:
+            return f"({julia_value(node.left)} {op} {julia_value(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        op = " && " if isinstance(node.op, ast.And) else " || "
+        return "(" + op.join(julia_value(v) for v in node.values) + ")"
+    raise ValueError("unsupported Julia expression: " + ast.dump(node))
+
+def render_julia():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    expr = lambda value: julia_value(parse_dsl_expression(value))
+    lines = []
+    for item in algorithms:
+        lines.append(f"function e_{item['id']}(n::Int)")
+        indent, blocks = 1, []
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            pad = "    " * indent
+            if line == "end":
+                kind, name = blocks.pop()
+                if kind == "for":
+                    lines.append(pad + f"v_{name} += 1")
+                indent -= 1
+                lines.append("    " * indent + "end")
+                continue
+            if line == "else":
+                lines.append("    " * (indent - 1) + "else")
+                continue
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                lines.append(pad + f"v_{name} = zeros(Int, {expr(size)})")
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                lines.append(pad + f"v_{name} = {expr(start)}")
+                lines.append(pad + f"while v_{name} < {expr(stop)}")
+                blocks.append(("for", name))
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + f"{keyword} {expr(condition)}")
+                blocks.append((keyword, None))
+                indent += 1
+                continue
+            if line.startswith("return "):
+                lines.append(pad + f"return {expr(line[7:])}")
+            else:
+                if line.startswith("let "):
+                    line = line[4:]
+                left, right = line.split("=", 1)
+                lines.append(pad + f"{expr(left.strip())} = {expr(right.strip())}")
+        if blocks:
+            raise ValueError("unclosed Julia block: " + item["id"])
+        lines.extend(["end", ""])
+    lines.extend(["n = parse(Int, ARGS[2])", "result = if ARGS[1] == \"startup\"", "    e_startup(n)"])
+    for item in algorithms[1:]:
+        lines.extend([f'elseif ARGS[1] == "{item["id"]}"', f'    e_{item["id"]}(n)'])
+    lines.extend(['else', '    error("unknown event")', 'end', 'println(result)', ''])
+    return "\n".join(lines)
+
+
+
+def zig_value(node, resolve):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        return resolve(node.id)
+    if isinstance(node, ast.Subscript):
+        return f"{resolve(node.value.id)}[@as(usize, @intCast({zig_value(node.slice, resolve)}))]"
+    if isinstance(node, ast.BinOp):
+        a, b = zig_value(node.left, resolve), zig_value(node.right, resolve)
+        op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}.get(type(node.op))
+        if op:
+            return f"({a} {op} {b})"
+        if isinstance(node.op, ast.Mod):
+            return f"@mod({a}, {b})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div" and len(node.args) == 2:
+        return f"@divTrunc({zig_value(node.args[0], resolve)}, {zig_value(node.args[1], resolve)})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=",
+              ast.Gt: ">", ast.GtE: ">="}.get(type(node.ops[0]))
+        if op:
+            return f"({zig_value(node.left, resolve)} {op} {zig_value(node.comparators[0], resolve)})"
+    if isinstance(node, ast.BoolOp):
+        op = " and " if isinstance(node.op, ast.And) else " or "
+        return "(" + op.join(zig_value(v, resolve) for v in node.values) + ")"
+    raise ValueError("unsupported Zig expression: " + ast.dump(node))
+
+def render_zig():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    lines = ['const std = @import("std");', "const allocator = std.heap.page_allocator;", ""]
+    for item in algorithms:
+        lines.append(f"fn e_{item['id']}(n: i64) i64 {{")
+        if not re.search(r"\bn\b", item["body"]):
+            lines.append("    _ = n;")
+        scopes, blocks, declarations, serial, indent = [{}], [], [], 0, 1
+
+        def find(name):
+            for scope in reversed(scopes):
+                if name in scope:
+                    return scope[name]
+            return None
+
+        def resolve(name):
+            entry = find(name)
+            return entry["name"] if entry else name
+
+        def expr(text):
+            return zig_value(parse_dsl_expression(text), resolve)
+
+        def declare(name, mutable=False):
+            nonlocal serial
+            serial += 1
+            entry = {"name": f"v_{name}_{serial}", "mutable": mutable}
+            scopes[-1][name] = entry
+            return entry
+
+        for raw in item["body"].splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line == "end":
+                if not blocks:
+                    raise ValueError("unmatched Zig end")
+                blocks.pop()
+                scopes.pop()
+                indent -= 1
+                lines.append("    " * indent + "}")
+                continue
+            if line == "else":
+                scopes.pop()
+                scopes.append({})
+                lines.append("    " * (indent - 1) + "} else {")
+                continue
+            pad = "    " * indent
+            match = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
+            if match:
+                _, name, size = match.groups()
+                size = expr(size)
+                var = declare(name)["name"]
+                lines.extend([pad + f"const {var} = allocator.alloc(i64, @intCast({size})) catch unreachable;",
+                              pad + f"defer allocator.free({var});", pad + f"@memset({var}, 0);"])
+                continue
+            match = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+            if match:
+                name, start, stop = match.groups()
+                start, stop = expr(start), expr(stop)
+                scopes.append({})
+                var = declare(name, True)["name"]
+                lines.extend([pad + f"var {var}: i64 = {start};",
+                              pad + f"while ({var} < {stop}) : ({var} += 1) {{"])
+                blocks.append("for")
+                indent += 1
+                continue
+            match = re.fullmatch(r"(if|while)\s+(.+)", line)
+            if match:
+                keyword, condition = match.groups()
+                lines.append(pad + f"{keyword} ({expr(condition)}) {{")
+                scopes.append({})
+                blocks.append(keyword)
+                indent += 1
+                continue
+            if line.startswith("let "):
+                name, value = line[4:].split("=", 1)
+                value = expr(value.strip())
+                entry = declare(name.strip())
+                declarations.append((len(lines), entry))
+                lines.append(pad + f"DECL {entry['name']}: i64 = {value};")
+            else:
+                if line.startswith("return "):
+                    lines.append(pad + f"return {expr(line[7:])};")
+                else:
+                    left, right = line.split("=", 1)
+                    left = left.strip()
+                    if re.fullmatch(r"\w+", left):
+                        entry = find(left)
+                        if not entry:
+                            raise ValueError("unknown Zig variable " + left)
+                        entry["mutable"] = True
+                    lines.append(pad + f"{expr(left)} = {expr(right.strip())};")
+        if blocks:
+            raise ValueError("unclosed Zig block: " + item["id"])
+        for index, entry in declarations:
+            lines[index] = lines[index].replace("DECL ", "var " if entry["mutable"] else "const ", 1)
+        lines.extend(["}", ""])
+    lines.extend(["pub fn main() !void {", "    const args = try std.process.argsAlloc(allocator);",
+                  "    defer std.process.argsFree(allocator, args);",
+                  "    if (args.len != 3) return error.InvalidArguments;",
+                  "    const n = try std.fmt.parseInt(i64, args[2], 10);"])
+    for i, item in enumerate(algorithms):
+        prefix = "const result: i64 = if" if i == 0 else "else if"
+        lines.append(f'    {prefix} (std.mem.eql(u8, args[1], "{item["id"]}")) e_{item["id"]}(n)')
+    lines.extend(["    else return error.UnknownEvent;",
+                  '    try std.io.getStdOut().writer().print("{d}\\n", .{result});', "}", ""])
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart")}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
