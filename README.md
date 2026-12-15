@@ -4,7 +4,7 @@
 
 ## 現在の状態
 
-- 本大会候補: 51競技、23言語・34処理系（R/Common Lisp追加をCI検証中）
+- 本大会候補: 51競技、27言語・40処理系（Scheme/Clojure/Swift/Dart追加をCI検証中）
 - 正式計測: **未実施**
 - 公開ランキング: なし。CIの動作確認を性能順位として掲載しません。
 - 60言語・100処理系の目標には未到達
@@ -61,4 +61,4 @@ python3 runner.py --rounds 5 --out /mnt/h/language-olympics-results/pilot-01
 
 ## 本大会候補
 
-全51種目の候補実装があります。処理系と動作検証の数は [集計コマンド](docs/championship.md#現在の規模) で確認してください。DSLからRust/Nim/D/Kotlin/C#/Fortran/Scala/AWK/OCaml/Pascal/Tcl/R/Common Lispを生成し、CIで全登録サイズを照合します。まだ独立した全種目オラクル、大学VMでの検証、60言語・100処理系への拡張が残っています。正式ランキングには使用していません。
+全51種目の候補実装があります。処理系と動作検証の数は [集計コマンド](docs/championship.md#現在の規模) で確認してください。DSLからRust/Nim/D/Kotlin/C#/Fortran/Scala/AWK/OCaml/Pascal/Tcl/R/Common Lisp/Scheme/Clojure/Swift/Dartを生成し、CIで全登録サイズを照合します。まだ独立した全種目オラクル、大学VMでの検証、60言語・100処理系への拡張が残っています。正式ランキングには使用していません。
