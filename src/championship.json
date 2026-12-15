@@ -1859,6 +1859,45 @@
           "version"
         ]
       ]
+    },
+    "javascript-jsc": {
+      "run": [
+        "jsc",
+        "build/championship_jsc.js",
+        "--"
+      ],
+      "versions": [
+        [
+          "jsc",
+          "--help"
+        ]
+      ]
+    },
+    "javascript-spidermonkey": {
+      "run": [
+        "js115",
+        "-f",
+        "build/championship_spidermonkey.js",
+        "--"
+      ],
+      "versions": [
+        [
+          "js115",
+          "--version"
+        ]
+      ]
+    },
+    "ruby-mruby": {
+      "run": [
+        "mruby",
+        "build/championship_mruby.rb"
+      ],
+      "versions": [
+        [
+          "mruby",
+          "--version"
+        ]
+      ]
     }
   }
 }
