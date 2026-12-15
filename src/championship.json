@@ -1002,6 +1002,48 @@
           "-version"
         ]
       ]
+    },
+    "haskell-ghc": {
+      "build": [
+        "ghc",
+        "-O1",
+        "-outputdir",
+        "build",
+        "build/Championship.hs",
+        "-o",
+        "build/champ-ghc-bin"
+      ],
+      "run": [
+        "./build/champ-ghc-bin"
+      ],
+      "versions": [
+        [
+          "ghc",
+          "--version"
+        ]
+      ]
+    },
+    "fsharp-dotnet": {
+      "build": [
+        "dotnet",
+        "build",
+        "src/champ-fsharp.fsproj",
+        "-c",
+        "Release",
+        "-o",
+        "build/champ-fsharp",
+        "--nologo"
+      ],
+      "run": [
+        "dotnet",
+        "build/champ-fsharp/champ-fsharp.dll"
+      ],
+      "versions": [
+        [
+          "dotnet",
+          "--version"
+        ]
+      ]
     }
   }
 }
