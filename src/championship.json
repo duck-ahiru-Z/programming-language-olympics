@@ -1098,6 +1098,78 @@
           "--version"
         ]
       ]
+    },
+    "ada-gnat": {
+      "build": [
+        "gnatmake",
+        "-q",
+        "-O2",
+        "-D",
+        "build",
+        "-o",
+        "build/champ-ada-bin",
+        "build/championship.adb"
+      ],
+      "run": [
+        "./build/champ-ada-bin"
+      ],
+      "versions": [
+        [
+          "gnatmake",
+          "--version"
+        ]
+      ]
+    },
+    "racket-cs": {
+      "build": [
+        "raco",
+        "make",
+        "build/championship_generated.rkt"
+      ],
+      "run": [
+        "racket",
+        "build/championship_generated.rkt"
+      ],
+      "versions": [
+        [
+          "racket",
+          "--version"
+        ]
+      ]
+    },
+    "lua51": {
+      "build": [
+        "luac5.1",
+        "-p",
+        "build/championship_generated.lua"
+      ],
+      "run": [
+        "lua5.1",
+        "build/championship_generated.lua"
+      ],
+      "versions": [
+        [
+          "lua5.1",
+          "-v"
+        ]
+      ]
+    },
+    "lua52": {
+      "build": [
+        "luac5.2",
+        "-p",
+        "build/championship_generated.lua"
+      ],
+      "run": [
+        "lua5.2",
+        "build/championship_generated.lua"
+      ],
+      "versions": [
+        [
+          "lua5.2",
+          "-v"
+        ]
+      ]
     }
   }
 }

@@ -2430,15 +2430,175 @@ def render_beam(target):
     return "\n".join(lines)
 
 
+
+def ada_expression(node, scopes):
+    def value(n):
+        return ada_expression(n, scopes)
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    if isinstance(node, ast.Name):
+        if node.id == "n":
+            return "N"
+        for scope in reversed(scopes):
+            if node.id in scope:
+                return scope[node.id]
+        raise ValueError("unknown Ada variable " + node.id)
+    if isinstance(node, ast.Subscript):
+        return f"{value(node.value)}({value(node.slice)})"
+    if isinstance(node, ast.BinOp):
+        op = {ast.Add:"+", ast.Sub:"-", ast.Mult:"*", ast.Mod:"mod"}.get(type(node.op))
+        if op:
+            return f"({value(node.left)} {op} {value(node.right)})"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "div":
+        return f"({value(node.args[0])} / {value(node.args[1])})"
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        op = {ast.Eq:"=", ast.NotEq:"/=", ast.Lt:"<", ast.LtE:"<=",
+              ast.Gt:">", ast.GtE:">="}.get(type(node.ops[0]))
+        if op:
+            return f"({value(node.left)} {op} {value(node.comparators[0])})"
+    if isinstance(node, ast.BoolOp):
+        op = " and then " if isinstance(node.op, ast.And) else " or else "
+        return "(" + op.join(value(v) for v in node.values) + ")"
+    raise ValueError("unsupported Ada expression: " + ast.dump(node))
+
+def render_ada():
+    algorithms = json.loads(DSL_PATH.read_text())
+    spec = json.loads(SPEC_PATH.read_text())
+    if {x["id"] for x in algorithms} != set(spec["events"]):
+        raise ValueError("DSL event identifiers differ from the event registry")
+    def pad(s):
+        return "\n".join("   " + line for line in s.splitlines())
+    lines = ["with Ada.Command_Line; use Ada.Command_Line;",
+             "with Ada.Text_IO; use Ada.Text_IO;",
+             "with Ada.Strings; with Ada.Strings.Fixed;",
+             "procedure Championship is",
+             "   type Vec is array (Integer range <>) of Integer;"]
+    for item in algorithms:
+        serial = 0
+        scopes = [{}]
+        source = [x.strip() for x in item["body"].splitlines() if x.strip()]
+        pos = 0
+        def expr(s):
+            return ada_expression(parse_dsl_expression(s), scopes)
+        def declare(name):
+            nonlocal serial
+            serial += 1
+            key = f"V_{name}_{serial}"
+            scopes[-1][name] = key
+            return key
+        def block():
+            nonlocal pos
+            statements = []
+            while pos < len(source):
+                line = source[pos]
+                if line in ("end", "else"):
+                    break
+                pos += 1
+                m = re.fullmatch(r"(array|byte|let)\s+(\w+)\s+(.+)", line)
+                if m:
+                    kind, name, rest = m.groups()
+                    if kind == "let":
+                        if not rest.startswith("="):
+                            raise ValueError("invalid Ada declaration")
+                        value = expr(rest[1:].strip())
+                    else:
+                        value = expr(rest)
+                    scopes.append({})
+                    key = declare(name)
+                    decl = (f"{key} : Integer := {value};" if kind == "let" else
+                            f"{key} : Vec(0 .. {value} - 1) := (others => 0);")
+                    rest_block = block()
+                    scopes.pop()
+                    statements.append("declare\n" + pad(decl) + "\nbegin\n" +
+                                      pad("\n".join(rest_block or ["null;"])) + "\nend;")
+                    break
+                m = re.fullmatch(r"let\s+(\w+)\s*=\s*(.+)", line)
+                if m:
+                    name, value = m.groups()
+                    value = expr(value)
+                    scopes.append({})
+                    key = declare(name)
+                    rest_block = block()
+                    scopes.pop()
+                    statements.append(f"declare\n   {key} : Integer := {value};\nbegin\n" +
+                                      pad("\n".join(rest_block or ["null;"])) + "\nend;")
+                    break
+                m = re.fullmatch(r"for\s+(\w+)\s+(.+?)\s*;\s*(.+)", line)
+                if m:
+                    name, start, stop = m.groups()
+                    start, stop = expr(start), expr(stop)
+                    scopes.append({})
+                    key = declare(name)
+                    body = block()
+                    scopes.pop()
+                    if pos >= len(source) or source[pos] != "end":
+                        raise ValueError("unclosed Ada for")
+                    pos += 1
+                    statements.append(f"for {key} in {start} .. {stop} - 1 loop\n" +
+                                      pad("\n".join(body or ["null;"])) + "\nend loop;")
+                    continue
+                m = re.fullmatch(r"(if|while)\s+(.+)", line)
+                if m:
+                    kind, condition = m.groups()
+                    condition = expr(condition)
+                    scopes.append({})
+                    body = block()
+                    scopes.pop()
+                    if kind == "if":
+                        out = f"if {condition} then\n" + pad("\n".join(body or ["null;"]))
+                        if pos < len(source) and source[pos] == "else":
+                            pos += 1
+                            scopes.append({})
+                            other = block()
+                            scopes.pop()
+                            out += "\nelse\n" + pad("\n".join(other or ["null;"]))
+                        out += "\nend if;"
+                    else:
+                        out = f"while {condition} loop\n" + pad("\n".join(body or ["null;"])) + "\nend loop;"
+                    if pos >= len(source) or source[pos] != "end":
+                        raise ValueError("unclosed Ada block")
+                    pos += 1
+                    statements.append(out)
+                    continue
+                if line.startswith("return "):
+                    statements.append(f"return {expr(line[7:])};")
+                else:
+                    left, right = line.split("=", 1)
+                    statements.append(f"{expr(left.strip())} := {expr(right.strip())};")
+            return statements
+        body = block()
+        if pos != len(source):
+            raise ValueError("unexpected Ada end")
+        lines.extend([f"   function E_{item['id']} (N : Integer) return Integer is",
+                      "   begin", pad(pad("\n".join(body))), "      raise Program_Error;",
+                      f"   end E_{item['id']};"])
+    lines.extend(["   N : constant Integer := Integer'Value(Argument(2));", "   R : Integer;", "begin"])
+    for i, item in enumerate(algorithms):
+        kw = "if" if i == 0 else "elsif"
+        lines.extend([f'   {kw} Argument(1) = "{item["id"]}" then', f"      R := E_{item['id']}(N);"])
+    lines.extend(["   else", "      raise Program_Error with \"unknown event\";", "   end if;",
+                  "   Put_Line(Ada.Strings.Fixed.Trim(Integer'Image(R), Ada.Strings.Both));",
+                  "end Championship;", ""])
+    return "\n".join(lines)
+
+
+def render_racket():
+    source = render_scheme()
+    original = "(define args (cdr (command-line)))"
+    if source.count(original) != 1:
+        raise ValueError("Scheme command-line changed; review Racket adapter")
+    return "#lang racket/base\n" + source.replace(original,
+        "(define args (vector->list (current-command-line-arguments)))")
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir"), default="python")
+    parser.add_argument("--target", choices=("python", "rust", "nim", "d", "kotlin", "csharp", "fortran", "scala", "awk", "ocaml", "pascal", "tcl", "luajit", "r", "lisp", "scheme", "clojure", "swift", "dart", "julia", "zig", "groovy", "haxe", "haskell", "fsharp", "erlang", "elixir", "ada", "racket"), default="python")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex"}[args.target])
+    default_output = ROOT / "build" / ({"python":"championship_generated.py","rust":"championship_generated.rs","nim":"championship_generated.nim","d":"championship_generated.d","kotlin":"championship_generated.kt","csharp":"championship_generated.cs","fortran":"championship_generated.f90","scala":"championship_generated.scala","awk":"championship_generated.awk","ocaml":"championship_generated.ml","pascal":"championship_generated.pas","tcl":"championship_generated.tcl","luajit":"championship_generated.lua","r":"championship_generated.R","lisp":"championship_generated.lisp","scheme":"championship_generated.scm","clojure":"championship_generated.clj","swift":"championship_generated.swift","dart":"championship_generated.dart","julia":"championship_generated.jl","zig":"championship_generated.zig","groovy":"championship_generated.groovy","haxe":"Championship.hx","haskell":"Championship.hs","fsharp":"championship_generated.fs","erlang":"championship.erl","elixir":"championship_generated.ex","ada":"championship.adb","racket":"championship_generated.rkt"}[args.target])
     output = args.output or default_output
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir")}[args.target](), encoding="utf-8")
+    output.write_text({"python":render,"rust":render_rust,"nim":render_nim,"d":render_d,"kotlin":lambda: render_managed("kotlin"),"csharp":render_csharp,"fortran":render_fortran,"scala":render_scala,"awk":render_awk,"ocaml":render_ocaml,"pascal":render_pascal,"tcl":render_tcl,"luajit":render_luajit,"r":render_r,"lisp":render_lisp,"scheme":render_scheme,"clojure":render_clojure,"swift":lambda: render_swift_dart("swift"),"dart":lambda: render_swift_dart("dart"),"julia":render_julia,"zig":render_zig,"groovy":render_groovy,"haxe":render_haxe,"haskell":render_haskell,"fsharp":render_fsharp,"erlang":lambda: render_beam("erlang"),"elixir":lambda: render_beam("elixir"),"ada":render_ada,"racket":render_racket}[args.target](), encoding="utf-8")
     print(f"Generated {len(json.loads(DSL_PATH.read_text()))} events for {args.target}: {output}")
 if __name__ == "__main__":
     main()
