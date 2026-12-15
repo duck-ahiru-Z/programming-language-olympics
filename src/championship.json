@@ -1489,6 +1489,45 @@
           "version"
         ]
       ]
+    },
+    "basic-yabasic": {
+      "run": [
+        "yabasic",
+        "build/championship_generated.yab"
+      ],
+      "versions": [
+        [
+          "yabasic",
+          "-version"
+        ]
+      ]
+    },
+    "scheme-mit": {
+      "run": [
+        "bash",
+        "scripts/run-mit-scheme.sh"
+      ],
+      "versions": [
+        [
+          "mit-scheme",
+          "--version"
+        ]
+      ]
+    },
+    "objc-clang": {
+      "build": [
+        "bash",
+        "scripts/build-objc.sh"
+      ],
+      "run": [
+        "./build/champ-objc"
+      ],
+      "versions": [
+        [
+          "clang",
+          "--version"
+        ]
+      ]
     }
   }
 }
