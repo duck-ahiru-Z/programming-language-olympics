@@ -76,7 +76,7 @@ jobs:
           echo "$RUNNER_TEMP/qjs-build" >> "$GITHUB_PATH"
       - name: Install packaged participant runtimes
         run: |
-          sudo apt-get update
+          sudo apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install --no-install-recommends -y valac libglib2.0-dev gccgo-13 pcc gm2-13 lua5.4 ghostscript emacs-nox coffeescript node-typescript chicken-bin jruby yabasic mit-scheme libobjc-13-dev gobjc polyml ecl abcl algol68g swi-prolog-nox regina-rexx gnucobol icont iconx rakudo flang-18 gforth octave crystal ldc busybox gnat racket lua5.1 lua5.2 ghc groovy haxe neko clang rustc nim gdc kotlin mono-mcs mono-runtime gfortran scala gawk mawk ocaml fp-compiler tcc luajit tcl r-base-core sbcl clisp guile-3.0 chezscheme clojure golang-go openjdk-17-jdk-headless pypy3 ruby php-cli perl lua5.4 lua5.3
       - name: Install LiveScript and Fennel
         run: |
@@ -115,6 +115,13 @@ jobs:
           mkdir "$RUNNER_TEMP/gleam"
           tar -xzf "$RUNNER_TEMP/gleam.tar.gz" -C "$RUNNER_TEMP/gleam"
           echo "$RUNNER_TEMP/gleam" >> "$GITHUB_PATH"
+      - name: Build Squirrel
+        run: |
+          git clone --depth 1 --branch v3.2 https://github.com/albertodemichelis/squirrel.git "$RUNNER_TEMP/squirrel-src"
+          cmake -S "$RUNNER_TEMP/squirrel-src" -B "$RUNNER_TEMP/squirrel-build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/squirrel-build" -j 2
+          cp "$(find "$RUNNER_TEMP/squirrel-build" -type f -name sq | head -1)" "$RUNNER_TEMP/squirrel"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Compile and behavior-check participants

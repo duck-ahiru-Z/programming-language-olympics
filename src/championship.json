@@ -1957,6 +1957,18 @@
           "-version"
         ]
       ]
+    },
+    "squirrel-sq": {
+      "run": [
+        "squirrel",
+        "build/championship_generated.nut"
+      ],
+      "versions": [
+        [
+          "squirrel",
+          "-v"
+        ]
+      ]
     }
   }
 }
