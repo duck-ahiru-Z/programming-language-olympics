@@ -49,6 +49,20 @@ jobs:
           curl --fail --location --retry 3 https://github.com/vlang/v/releases/download/0.4.12/v_linux.zip -o "$RUNNER_TEMP/v.zip"
           unzip -q "$RUNNER_TEMP/v.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/v" >> "$GITHUB_PATH"
+      - name: Install compatible Go and TinyGo releases
+        run: |
+          curl -fL --retry 3 https://go.dev/dl/go1.23.6.linux-amd64.tar.gz -o "$RUNNER_TEMP/go.tar.gz"
+          tar -xzf "$RUNNER_TEMP/go.tar.gz" -C "$RUNNER_TEMP"
+          curl -fL --retry 3 https://github.com/tinygo-org/tinygo/releases/download/v0.35.0/tinygo0.35.0.linux-amd64.tar.gz -o "$RUNNER_TEMP/tinygo.tar.gz"
+          tar -xzf "$RUNNER_TEMP/tinygo.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/tinygo/bin" >> "$GITHUB_PATH"
+      - name: Build chibicc
+        run: |
+          git clone https://github.com/rui314/chibicc.git "$RUNNER_TEMP/chibicc"
+          git -C "$RUNNER_TEMP/chibicc" checkout 90d1f7f199cc55b13c7fdb5839d1409806633fdb
+          make -C "$RUNNER_TEMP/chibicc" -j 2
+          echo "$RUNNER_TEMP/chibicc" >> "$GITHUB_PATH"
       - name: Install Deno release
         run: |
           curl --fail --location --retry 3 https://github.com/denoland/deno/releases/download/v2.2.7/deno-x86_64-unknown-linux-gnu.zip -o "$RUNNER_TEMP/deno.zip"
@@ -63,7 +77,7 @@ jobs:
       - name: Install packaged participant runtimes
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y gm2-13 lua5.4 ghostscript emacs-nox coffeescript node-typescript chicken-bin jruby yabasic mit-scheme libobjc-13-dev gobjc polyml ecl abcl algol68g swi-prolog-nox regina-rexx gnucobol icont iconx rakudo flang-18 gforth octave crystal ldc busybox gnat racket lua5.1 lua5.2 ghc groovy haxe neko clang rustc nim gdc kotlin mono-mcs mono-runtime gfortran scala gawk mawk ocaml fp-compiler tcc luajit tcl r-base-core sbcl clisp guile-3.0 chezscheme clojure golang-go openjdk-17-jdk-headless pypy3 ruby php-cli perl lua5.4 lua5.3
+          sudo apt-get install --no-install-recommends -y gccgo-13 pcc gm2-13 lua5.4 ghostscript emacs-nox coffeescript node-typescript chicken-bin jruby yabasic mit-scheme libobjc-13-dev gobjc polyml ecl abcl algol68g swi-prolog-nox regina-rexx gnucobol icont iconx rakudo flang-18 gforth octave crystal ldc busybox gnat racket lua5.1 lua5.2 ghc groovy haxe neko clang rustc nim gdc kotlin mono-mcs mono-runtime gfortran scala gawk mawk ocaml fp-compiler tcc luajit tcl r-base-core sbcl clisp guile-3.0 chezscheme clojure golang-go openjdk-17-jdk-headless pypy3 ruby php-cli perl lua5.4 lua5.3
       - name: Install LiveScript and Fennel
         run: |
           npm install --global livescript@1.6.0
