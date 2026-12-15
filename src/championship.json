@@ -923,6 +923,40 @@
           "--version"
         ]
       ]
+    },
+    "julia-jit": {
+      "run": [
+        "julia",
+        "--startup-file=no",
+        "--history-file=no",
+        "--threads=1",
+        "build/championship_generated.jl"
+      ],
+      "versions": [
+        [
+          "julia",
+          "--version"
+        ]
+      ]
+    },
+    "zig-llvm": {
+      "build": [
+        "zig",
+        "build-exe",
+        "build/championship_generated.zig",
+        "-O",
+        "ReleaseFast",
+        "-femit-bin=build/champ-zig"
+      ],
+      "run": [
+        "./build/champ-zig"
+      ],
+      "versions": [
+        [
+          "zig",
+          "version"
+        ]
+      ]
     }
   }
 }
