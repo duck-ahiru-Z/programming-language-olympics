@@ -16,6 +16,11 @@ jobs:
       LANGUAGE: ${{ matrix.language }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        if: matrix.language == 'gleam'
+        with:
+          otp-version: '27.3'
+          elixir-version: '1.18.3'
       - name: Prepare compiler
         run: |
           set -eu
@@ -53,7 +58,6 @@ jobs:
               ;;
             gleam)
               sudo apt-get update
-              sudo apt-get install --no-install-recommends -y erlang-base erlang-dev
               curl -fL --retry 3 https://github.com/gleam-lang/gleam/releases/download/v1.19.2/gleam-v1.19.2-x86_64-unknown-linux-musl.tar.gz -o "$RUNNER_TEMP/gleam.tar.gz"
               tar -xzf "$RUNNER_TEMP/gleam.tar.gz" -C "$RUNNER_TEMP/tools"
               ;;

@@ -82,6 +82,8 @@ def c_family(target):
                         if target == "odin": line = f"{name} := {value}"
                         elif target == "chapel": line = f"var {name}: int = {value};"
                         else: line = f"var {name} = {value}"
+        if target == "odin" and line.startswith("while ("):
+            line = "for " + line[len("while "):]
         if target in ("odin", "wren"):
             line = line.removesuffix(";")
         result.append(pad + line)
@@ -185,9 +187,10 @@ def janet():
         if blocks: raise ValueError("unclosed Janet block")
         out += [")", ""]
     out.append("(def events @{" + " ".join(f'"{x["id"]}" e_{x["id"]}' for x in algorithms) + "})")
-    out += ['(def event (get events (get *args* 1)))',
-            '(def n (scan-number (get *args* 2)))',
-            '(print (event n))', ""]
+    out += ['(defn main [& args]',
+            '  (def event (get events (get args 1)))',
+            '  (def n (scan-number (get args 2)))',
+            '  (print (event n)))', ""]
     return "\n".join(out)
 
 
