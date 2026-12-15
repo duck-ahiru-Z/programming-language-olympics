@@ -1,0 +1,34 @@
+name: Additional language diagnostics
+on:
+  push:
+    branches: [debug/raku-powershell]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y rakudo flang-18
+      - run: |
+          python3 src/championship_codegen.py --target raku
+          python3 src/championship_codegen.py --target powershell
+          python3 src/championship_codegen.py --target fortran
+          raku -c build/championship_generated.raku
+          flang-new-18 -O2 build/championship_generated.f90 -o build/champ-flang
+          pwsh -NoProfile -File build/championship_generated.ps1 startup 0
+      - run: |
+          python3 - <<'PY'
+          import json, subprocess
+          spec=json.load(open("src/championship.json"))
+          for name in ("raku-moar","powershell-core","fortran-flang"):
+              command=spec["languages"][name]["run"]
+              for event,sizes in spec["events"].items():
+                  for n in sizes:
+                      args=[event,str(n)]
+                      expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                      actual=subprocess.check_output([*command,*args],timeout=120)
+                      if actual != expected: raise SystemExit(f"{name} {args}: {actual!r} != {expected!r}")
+              print("PASS",name,flush=True)
+          PY
