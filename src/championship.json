@@ -1807,10 +1807,8 @@
     },
     "c-chibicc": {
       "build": [
-        "chibicc",
-        "-o",
-        "build/champ-chibicc",
-        "src/championship.c"
+        "bash",
+        "scripts/build-chibicc.sh"
       ],
       "run": [
         "./build/champ-chibicc"
