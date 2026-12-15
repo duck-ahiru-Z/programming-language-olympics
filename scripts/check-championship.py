@@ -4,8 +4,8 @@ import hashlib, json, shutil, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = json.loads((ROOT / "src/championship.json").read_text())
-def run(cmd):
-    return subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True, timeout=120)
+def run(cmd, timeout=120):
+    return subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True, timeout=timeout)
 def source_hashes():
     paths={ROOT/"src/championship.json",ROOT/"src/championship_manifest.json",
            ROOT/"src/championship_algorithms.json",ROOT/"src/oracle_vectors.json",
@@ -19,7 +19,7 @@ def main():
     (ROOT/"build"/"verification.json").unlink(missing_ok=True)
     generated = run([sys.executable, "src/championship_codegen.py"])
     target_results=[run([sys.executable,"src/championship_codegen.py","--target",target])
-                    for target in ("rust","nim","d","kotlin","csharp","fortran","scala","awk","ocaml","pascal","tcl","luajit","r","lisp","scheme","clojure","swift","dart","julia","zig","groovy","haxe","haskell","fsharp","erlang","elixir","ada","racket")]
+                    for target in ("rust","nim","d","kotlin","csharp","fortran","scala","awk","ocaml","pascal","tcl","luajit","r","lisp","scheme","clojure","swift","dart","julia","zig","groovy","haxe","haskell","fsharp","erlang","elixir","ada","racket","forth","octave","crystal")]
     if generated.returncode or any(x.returncode for x in target_results):
         print(generated.stderr or next((x.stderr for x in target_results if x.returncode),"")); return 1
     vectors=json.loads((ROOT/"src/oracle_vectors.json").read_text())
@@ -44,7 +44,7 @@ def main():
         if build:
             if not shutil.which(build[0]):
                 skipped.append((name, "missing " + build[0])); continue
-            p = run(build)
+            p = run(build, timeout=600)
             if p.returncode:
                 print(f"FAIL {name}: compile\n{p.stderr[-4000:]}"); return 1
         command = cfg["run"]
