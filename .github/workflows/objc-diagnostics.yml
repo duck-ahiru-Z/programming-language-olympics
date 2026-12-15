@@ -8,15 +8,24 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [clang, gcc]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang libobjc-13-dev
-      - run: |
-          python3 src/championship_codegen.py --target objc
-          clang -x objective-c -O2 build/championship_generated.m -L"$(dirname "$(gcc -print-file-name=libobjc.so)")" -lobjc -o build/champ-objc
-      - run: |
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang libobjc-13-dev gobjc
+      - run: python3 src/championship_codegen.py --target objc
+      - env:
+          COMPILER: ${{ matrix.compiler }}
+        run: |
+          if [ "$COMPILER" = clang ]; then
+            clang -x objective-c -O2 build/championship_generated.m -L"$(dirname "$(gcc -print-file-name=libobjc.so)")" -lobjc -o build/champ-objc
+          else
+            gcc -x objective-c -O2 build/championship_generated.m -lobjc -o build/champ-objc
+          fi
           python3 - <<'PY'
-          import json, subprocess
+          import json, os, subprocess
           spec=json.load(open("src/championship.json"))
           for event,sizes in spec["events"].items():
               for n in sizes:
@@ -24,5 +33,5 @@ jobs:
                   expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
                   actual=subprocess.check_output(["./build/champ-objc",*args],timeout=120)
                   if actual != expected: raise SystemExit(f"{args}: {actual!r} != {expected!r}")
-          print("PASS Objective-C",flush=True)
+          print("PASS Objective-C / "+os.environ["COMPILER"],flush=True)
           PY
