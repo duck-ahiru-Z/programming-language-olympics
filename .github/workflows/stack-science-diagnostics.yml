@@ -1,0 +1,35 @@
+name: Stack and scientific diagnostics
+on:
+  push:
+    branches: [debug/stack-science]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y gforth octave crystal ldc busybox
+      - run: |
+          python3 src/championship_codegen.py --target forth
+          python3 src/championship_codegen.py --target octave
+          python3 src/championship_codegen.py --target crystal
+          python3 src/championship_codegen.py --target awk
+          python3 src/championship_codegen.py --target d
+          crystal build --release build/championship_generated.cr -o build/champ-crystal
+          ldc2 -O2 -of=build/champ-d-ldc build/championship_generated.d
+      - run: |
+          python3 - <<'PY'
+          import json, subprocess
+          spec=json.load(open("src/championship.json"))
+          for name in ("forth-gforth","octave-cli","crystal-llvm","d-ldc","awk-busybox"):
+              command=spec["languages"][name]["run"]
+              for event,sizes in spec["events"].items():
+                  for n in sizes:
+                      args=[event,str(n)]
+                      expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                      actual=subprocess.check_output([*command,*args])
+                      if actual != expected: raise SystemExit(f"{name} {args}: {actual!r} != {expected!r}")
+              print("PASS",name,flush=True)
+          PY
