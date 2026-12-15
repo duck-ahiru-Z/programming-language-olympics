@@ -1697,6 +1697,93 @@
           "version"
         ]
       ]
+    },
+    "livescript-node": {
+      "build": [
+        "lsc",
+        "-c",
+        "-o",
+        "build",
+        "build/championship_livescript.ls"
+      ],
+      "run": [
+        "node",
+        "build/championship_livescript.js"
+      ],
+      "versions": [
+        [
+          "lsc",
+          "--version"
+        ],
+        [
+          "node",
+          "--version"
+        ]
+      ]
+    },
+    "fennel-lua": {
+      "build": [
+        "python3",
+        "scripts/build-fennel.py"
+      ],
+      "run": [
+        "lua5.4",
+        "build/championship_fennel.lua"
+      ],
+      "versions": [
+        [
+          "fennel",
+          "--version"
+        ],
+        [
+          "lua5.4",
+          "-v"
+        ]
+      ]
+    },
+    "modula2-gm2": {
+      "build": [
+        "gm2-13",
+        "-O2",
+        "build/Championship.mod",
+        "-o",
+        "build/champ-modula"
+      ],
+      "run": [
+        "./build/champ-modula"
+      ],
+      "versions": [
+        [
+          "gm2-13",
+          "--version"
+        ]
+      ]
+    },
+    "javascript-deno": {
+      "run": [
+        "deno",
+        "run",
+        "--no-prompt",
+        "build/championship_deno.js"
+      ],
+      "versions": [
+        [
+          "deno",
+          "--version"
+        ]
+      ]
+    },
+    "javascript-quickjs": {
+      "run": [
+        "qjs",
+        "build/championship_quickjs.js"
+      ],
+      "versions": [
+        [
+          "qjs",
+          "--help"
+        ]
+      ]
     }
   }
 }
