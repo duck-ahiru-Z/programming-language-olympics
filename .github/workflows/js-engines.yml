@@ -1,0 +1,49 @@
+name: JavaScript engines diagnostics
+on:
+  push:
+    branches: [debug/js-engines]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [jsc, spidermonkey]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install engine
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          sudo apt-get update
+          if [[ "$ENGINE" == jsc ]]; then
+            sudo apt-get install --no-install-recommends -y libjavascriptcoregtk-bin
+          else
+            sudo apt-get install --no-install-recommends -y libmozjs-115-dev
+          fi
+      - name: Check all cases
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, os
+          from pathlib import Path
+          engine=os.environ["ENGINE"]
+          source=Path("src/championship.js").read_text().replace("console.log(","print(")
+          Path("build").mkdir(exist_ok=True)
+          shim='const process = {argv: ["engine", "script", ...' + ("arguments" if engine=="jsc" else "scriptArgs") + ']};\n'
+          Path("build/champ-engine.js").write_text(shim+source)
+          cmd=["jsc" if engine=="jsc" else "js115","build/champ-engine.js","--"]
+          spec=json.load(open("src/championship.json"))
+          for event,sizes in spec["events"].items():
+              for n in sizes:
+                  args=[event,str(n)]
+                  expected=subprocess.check_output(["python3","src/championship_impl.py",*args])
+                  p=subprocess.run([*cmd,*args],capture_output=True,timeout=120)
+                  if p.returncode or p.stdout != expected:
+                      raise SystemExit(f"{engine} {args}: stdout={p.stdout[-1000:]!r}, stderr={p.stderr[-2000:]!r}, expected={expected!r}")
+          print("PASS",engine,flush=True)
+          PY
