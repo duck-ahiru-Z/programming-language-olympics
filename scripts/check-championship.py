@@ -19,7 +19,7 @@ def main():
     (ROOT/"build"/"verification.json").unlink(missing_ok=True)
     generated = run([sys.executable, "src/championship_codegen.py"])
     target_results=[run([sys.executable,"src/championship_codegen.py","--target",target])
-                    for target in ("rust","nim","d","kotlin","csharp","fortran","scala","awk","ocaml","pascal","tcl","luajit","r","lisp","scheme","clojure","swift","dart","julia","zig","groovy","haxe","haskell","fsharp","erlang","elixir","ada","racket","forth","octave","crystal","raku","powershell")]
+                    for target in ("rust","nim","d","kotlin","csharp","fortran","scala","awk","ocaml","pascal","tcl","luajit","r","lisp","scheme","clojure","swift","dart","julia","zig","groovy","haxe","haskell","fsharp","erlang","elixir","ada","racket","forth","octave","crystal","raku","powershell","algol","prolog","rexx","cobol","icon")]
     if generated.returncode or any(x.returncode for x in target_results):
         print(generated.stderr or next((x.stderr for x in target_results if x.returncode),"")); return 1
     vectors=json.loads((ROOT/"src/oracle_vectors.json").read_text())
