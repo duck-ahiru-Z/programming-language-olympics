@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Compile available participants and compare every registered case to CPython."""
-import hashlib, json, shutil, subprocess, sys
+import hashlib, json, os, shutil, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = json.loads((ROOT / "src/championship.json").read_text())
@@ -10,7 +10,7 @@ def source_hashes():
     paths={ROOT/"src/championship.json",ROOT/"src/championship_manifest.json",
            ROOT/"src/championship_algorithms.json",ROOT/"src/oracle_vectors.json",
            ROOT/"src/championship_codegen.py",ROOT/"src/championship_impl.py",
-           ROOT/"scripts/check-championship.py",ROOT/"src/champ-fsharp.fsproj"}
+           ROOT/"scripts/check-championship.py",ROOT/"scripts/build-flang.py",ROOT/"src/champ-fsharp.fsproj"}
     paths.update(ROOT/x["source"] for x in json.loads((ROOT/"src/championship_manifest.json").read_text())["implementations"])
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
 
@@ -39,7 +39,17 @@ def main():
                 return 1
             references[event, n] = ref.stdout
     passed, failed, skipped = [], [], []
-    for name, cfg in reversed(list(SPEC["languages"].items())):
+    shard = os.environ.get("OLYMPICS_CHECK_SHARD", "0/1")
+    try:
+        index, count = map(int, shard.split("/"))
+        if not 0 <= index < count:
+            raise ValueError()
+    except ValueError:
+        raise SystemExit("OLYMPICS_CHECK_SHARD must be INDEX/COUNT with 0 <= INDEX < COUNT")
+    participants = list(reversed(list(SPEC["languages"].items())))
+    for position, (name, cfg) in enumerate(participants):
+        if position % count != index:
+            continue
         build = cfg.get("build")
         if build:
             if not shutil.which(build[0]):
@@ -65,7 +75,7 @@ def main():
         else:
             passed.append(name); print(f"PASS {name}: all {len(SPEC['events'])} events and registered sizes")
     report={"schema":1,"method":"compile and compare every registered case to generated and checked-in Python; independent vectors checked separately",
-            "source_hashes":source_hashes(),"passed_runtimes":passed,"failed":failed,"skipped":skipped,
+            "shard":shard,"source_hashes":source_hashes(),"passed_runtimes":passed,"failed":failed,"skipped":skipped,
             "verified_event_count":len(SPEC["events"])}
     (ROOT/"build"/"verification.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     print(f"Behavior-verified: {len(passed)}; failed: {len(failed)}; skipped: {len(skipped)}")
