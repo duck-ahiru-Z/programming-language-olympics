@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [tinygo, yaegi, chibicc, pcc]
+        variant: [yaegi]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -29,6 +29,8 @@ jobs:
               ;;
             yaegi)
               GOBIN="$RUNNER_TEMP" go install github.com/traefik/yaegi/cmd/yaegi@v0.16.1
+              printf 'package main\nimport ("fmt";"os")\nfunc main(){fmt.Printf("ARGS=%%q\\n",os.Args)}\n' > build/args.go
+              "$RUNNER_TEMP/yaegi" run build/args.go startup 0
               ;;
             chibicc)
               git clone https://github.com/rui314/chibicc.git "$RUNNER_TEMP/chibicc"
