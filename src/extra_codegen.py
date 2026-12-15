@@ -50,7 +50,7 @@ def c_family(target):
         if m:
             name = m.group(1)
             if target == "odin":
-                line = f"{name} :: (n: int) -> int {{"
+                line = f"{name} :: proc(n: int) -> int {{"
             elif target == "chapel":
                 line = f"proc {name}(n: int): int {{"
             else:
@@ -101,9 +101,9 @@ def c_family(target):
         result += ["}", "var args = Process.arguments", "var n = Num.fromString(args[1])",
                    "var event = args[0]"]
         for i, e in enumerate(events):
-            result.append(("if" if i == 0 else "else if") +
+            result.append("if" +
                           f' (event == "{e}") {{ System.print(Championship.e_{e}(n)) }}')
-        result += ['else { Fiber.abort("event") }', ""]
+        result += [""]
     return "\n".join(result)
 
 
@@ -149,7 +149,7 @@ def janet():
                 kind, name = blocks.pop()
                 if kind == "for": out.append(pad + f"(set v_{name} (+ v_{name} 1))")
                 depth -= 1
-                out.append("  " * depth + ")")
+                out.append("  " * depth + ("))" if kind == "if" else ")"))
                 continue
             if line == "else":
                 out.append("  " * (depth - 1) + ") (do")
@@ -271,14 +271,14 @@ def gleam():
                     cond = add("")
                     inc = add(update("v_" + name, f"(s.v_{name} + 1)", cond))
                     entry = compile_block(body, inc)
-                    nodes[cond] = f"if s.v_{name} < {expr(stop)} {{ {call(entry)} }} else {{ {call(nxt)} }}"
+                    nodes[cond] = f"case s.v_{name} < {expr(stop)} {{ True -> {call(entry)} False -> {call(nxt)} }}"
                     nxt = add(update("v_" + name, expr(start), cond)); continue
                 if line.startswith("if ") or line.startswith("while "):
                     kind, condition = line.split(" ", 1)
                     cond = add("")
                     yes = compile_block(body, cond if kind == "while" else nxt)
                     no = compile_block(other, nxt) if other else nxt
-                    nodes[cond] = f"if {expr(condition)} {{ {call(yes)} }} else {{ {call(no)} }}"
+                    nodes[cond] = f"case {expr(condition)} {{ True -> {call(yes)} False -> {call(no)} }}"
                     nxt = cond; continue
                 m = re.fullmatch(r"(array|byte)\s+(\w+)\s+(.+)", line)
                 if m:
