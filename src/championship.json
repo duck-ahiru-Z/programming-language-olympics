@@ -1937,6 +1937,26 @@
           "-v"
         ]
       ]
+    },
+    "gleam-erlang": {
+      "build": [
+        "bash",
+        "scripts/build-gleam.sh"
+      ],
+      "run": [
+        "bash",
+        "scripts/run-gleam.sh"
+      ],
+      "versions": [
+        [
+          "gleam",
+          "--version"
+        ],
+        [
+          "erl",
+          "-version"
+        ]
+      ]
     }
   }
 }
