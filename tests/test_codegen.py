@@ -13,6 +13,7 @@ class CodegenTests(unittest.TestCase):
         mappings = [
             node for node in ast.walk(main)
             if isinstance(node, ast.Dict)
+            and all(isinstance(value, ast.Constant) and isinstance(value.value, str) for value in node.values)
             and any(isinstance(key, ast.Constant) and key.value == "objc" for key in node.keys)
         ]
         self.assertEqual(len(mappings), 1)
