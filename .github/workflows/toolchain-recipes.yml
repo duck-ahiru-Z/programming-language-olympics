@@ -1,0 +1,16 @@
+name: Pinned toolchain recipe
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  deno:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Test fetch and user-space installation
+        run: |
+          python3 -m unittest discover -s tests -p test_fetch_toolchain.py -v
+          python3 scripts/fetch-toolchain.py install javascript-deno --cache "$RUNNER_TEMP/cache" --root "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/javascript-deno/2.9.8/deno" --version
+          python3 scripts/fetch-toolchain.py install javascript-deno --offline --cache "$RUNNER_TEMP/cache" --root "$RUNNER_TEMP/tools"
