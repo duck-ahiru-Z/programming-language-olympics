@@ -56,6 +56,9 @@ def run(args):
     describe(plan)
     indexes = range(len(plan["shards"])) if args.all else [args.shard]
     for i in indexes:
+        if args.stop_file and args.stop_file.exists():
+            print("Stop requested; resume with the same plan and results directory.", flush=True)
+            return
         if i is None or not 0 <= i < len(plan["shards"]):
             raise ValueError("invalid shard")
         out = args.results / f"shard-{i:03d}"
@@ -65,6 +68,8 @@ def run(args):
                "--languages", *plan["shards"][i], "--events", *plan["events"]]
         for event, sizes in plan["sizes"].items():
             cmd += ["--sizes", event + "=" + ",".join(map(str, sizes))]
+        if args.stop_file:
+            cmd += ["--stop-file", str(args.stop_file.resolve())]
         if args.estimate_from:
             cmd += ["--estimate-from", str(args.estimate_from.resolve())]
         if args.memory_mib:
@@ -98,6 +103,7 @@ def main():
     choice = r.add_mutually_exclusive_group(required=True)
     choice.add_argument("--shard", type=int)
     choice.add_argument("--all", action="store_true")
+    r.add_argument("--stop-file", type=Path)
     r.add_argument("--estimate-from", type=Path)
     r.add_argument("--memory-mib", type=int)
     r.add_argument("--cgroup-root", type=Path)
