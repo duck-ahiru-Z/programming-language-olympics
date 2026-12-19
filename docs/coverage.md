@@ -1,6 +1,6 @@
 # 参加状況
 
-登録言語 69 / 処理系 102 / 競技 51
+登録言語 69 / 処理系 105 / 競技 51
 
 登録数は実装宣言の集計です。正解照合の証拠は `python3 scripts/catalog.py` で確認してください。
 
@@ -57,8 +57,10 @@
 | Java | java-openjdk | 51/51 |
 | JavaScript | javascript-bun | 51/51 |
 | JavaScript | javascript-deno | 51/51 |
+| JavaScript | javascript-jsc | 51/51 |
 | JavaScript | javascript-node | 51/51 |
 | JavaScript | javascript-quickjs | 51/51 |
+| JavaScript | javascript-spidermonkey | 51/51 |
 | Julia | julia-jit | 51/51 |
 | Kotlin | kotlin-jvm | 51/51 |
 | LiveScript | livescript-node | 51/51 |
@@ -92,6 +94,7 @@
 | Ring | ring-127 | 51/51 |
 | Ruby | ruby | 51/51 |
 | Ruby | ruby-jruby | 51/51 |
+| Ruby | ruby-mruby | 51/51 |
 | Rust | rust | 51/51 |
 | Scala | scala-jvm | 51/51 |
 | Scheme | scheme-chez | 51/51 |
