@@ -1,0 +1,27 @@
+name: Lab session controls
+on: [push, pull_request]
+jobs:
+  controls:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check stop and resume
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/plan-experiment.py create --output "$RUNNER_TEMP/plan.json" --environment-id ci-session --languages python-cpython --events integer --sizes integer=10000 --rounds 1 --per-shard 1
+          mkdir "$RUNNER_TEMP/session"
+          cp "$RUNNER_TEMP/plan.json" "$RUNNER_TEMP/session/plan.json"
+          bash scripts/lab-session.sh stop "$RUNNER_TEMP/session"
+          python3 scripts/plan-experiment.py run --plan "$RUNNER_TEMP/session/plan.json" --results "$RUNNER_TEMP/session/results" --all --stop-file "$RUNNER_TEMP/session/STOP"
+          test ! -e "$RUNNER_TEMP/session/results"
+          bash scripts/lab-session.sh resume "$RUNNER_TEMP/session"
+          bash scripts/lab-session.sh status "$RUNNER_TEMP/session"
+          bash scripts/lab-session.sh resume "$RUNNER_TEMP/session"
+          python3 - "$RUNNER_TEMP/session" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          trials = list((root / "results").glob("shard-*/trials/*.json"))
+          assert len(trials) == 2, len(trials)
+          assert all(json.loads(p.read_text())["status"] == "ok" for p in trials)
+          PY

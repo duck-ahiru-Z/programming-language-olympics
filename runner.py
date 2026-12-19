@@ -176,7 +176,7 @@ def summary(out):
         finally:
             if os.path.exists(tmp): os.unlink(tmp)
 def main():
-    ap=argparse.ArgumentParser(); ap.add_argument('--out',type=Path,required=True); ap.add_argument('--rounds',type=int,default=5); ap.add_argument('--timeout',type=float,default=15); ap.add_argument('--max-runtime',type=float,default=43200); ap.add_argument('--seed',type=int,default=20261209); ap.add_argument('--cpu',type=int); ap.add_argument('--sizes',action='append',default=[],metavar='EVENT=N,N'); ap.add_argument('--environment-id',default='unspecified'); ap.add_argument('--memory-mib',type=int); ap.add_argument('--cgroup-root',type=Path); ap.add_argument('--cgroup-memory-mib',type=int); ap.add_argument('--estimate-from',type=Path); ap.add_argument('--languages',nargs='+',choices=list(SPEC['languages']),default=list(SPEC['languages'])); ap.add_argument('--events',nargs='+',choices=list(SPEC['events']),default=list(SPEC['events'])); ap.add_argument('--smoke',action='store_true'); ap.add_argument('--resume',action='store_true'); args=ap.parse_args()
+    ap=argparse.ArgumentParser(); ap.add_argument('--out',type=Path,required=True); ap.add_argument('--rounds',type=int,default=5); ap.add_argument('--timeout',type=float,default=15); ap.add_argument('--max-runtime',type=float,default=43200); ap.add_argument('--seed',type=int,default=20261209); ap.add_argument('--cpu',type=int); ap.add_argument('--sizes',action='append',default=[],metavar='EVENT=N,N'); ap.add_argument('--environment-id',default='unspecified'); ap.add_argument('--memory-mib',type=int); ap.add_argument('--cgroup-root',type=Path); ap.add_argument('--cgroup-memory-mib',type=int); ap.add_argument('--estimate-from',type=Path); ap.add_argument('--languages',nargs='+',choices=list(SPEC['languages']),default=list(SPEC['languages'])); ap.add_argument('--events',nargs='+',choices=list(SPEC['events']),default=list(SPEC['events'])); ap.add_argument('--smoke',action='store_true'); ap.add_argument('--resume',action='store_true'); ap.add_argument('--stop-file',type=Path); args=ap.parse_args()
     if platform.system()!='Linux' or not shutil.which('taskset') or not Path('/usr/bin/time').is_file(): ap.error('Linux, taskset, GNU time required')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}',args.environment_id): ap.error('invalid environment id')
     if args.cgroup_memory_mib is not None and (args.cgroup_root is None or args.cgroup_memory_mib<32): ap.error('cgroup-memory-mib requires a delegated root and at least 32 MiB')
@@ -251,8 +251,15 @@ def main():
         comparable=dict(manifest); comparable.pop('max_runtime_s',None)
         if old!=comparable: ap.error('environment/config/source differs; start a new session')
     else: atomic(mp,dict(**manifest,started_at=now()))
+    def stop_requested():
+        if args.stop_file and args.stop_file.exists():
+            print('Stop requested; completed trials are saved. Resume with the same configuration.',flush=True)
+            return True
+        return False
+    if stop_requested(): return 0
     (ROOT/'build').mkdir(exist_ok=True); states={}
     for name,lang in langs.items():
+        if stop_requested(): return 0
         if manifest['versions'][name] is None: states[name]='missing_tool'; continue
         if 'build' in lang:
             remaining=deadline-time.monotonic()
@@ -271,6 +278,7 @@ def main():
             for rnd in range(-1,args.rounds):
                 order=list(langs); rng.shuffle(order)
                 for pos,name in enumerate(order):
+                    if stop_requested(): return 0
                     if time.monotonic()-run_started>=args.max_runtime:
                         print('Runtime cap reached; results saved. Resume with the same manifest and a larger --max-runtime.',flush=True); return 3
                     phase='warmup' if rnd==-1 else 'measure'; path=out/'trials'/f'{event}--{n}--{name}--{rnd}.json'
