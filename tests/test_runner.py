@@ -55,7 +55,7 @@ class RunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out=Path(tmp)
             (out/'trials').mkdir()
-            (out/'manifest.json').write_text(json.dumps({'rounds':5,'smoke':False,'division':'championship_process_same_algorithm_v1','ranking_review':{'startup':[]}}))
+            (out/'manifest.json').write_text(json.dumps({'rounds':5,'smoke':False,'environment_id':'lab-test','division':'championship_process_same_algorithm_v1','ranking_review':{'startup':[]}}))
             cases=[(-1,'warmup')]+[(i,'measure') for i in range(5)]
             for rnd,phase in cases:
                 record={'event':'startup','size':0,'language':'python','round':rnd,'phase':phase,

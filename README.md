@@ -31,7 +31,7 @@ bash run.sh championship-check
 bash run.sh pilot --out /mnt/h/language-olympics-results/pilot-01
 ```
 
-再開は同じ設定・チェックアウトで `--resume` を付けます。全処理系の同時導入は不要です。詳細は [大会実行手順](docs/championship.md) と [測定監査](docs/validation.md) を参照してください。
+再開は同じ設定・チェックアウトで `--resume` を付けます。全処理系の同時導入は不要です。詳細は [大学VM向け分割実験・環境管理](docs/vm-experiments.md) と [大会実行手順](docs/championship.md) と [測定監査](docs/validation.md) を参照してください。
 
 ## 開発
 
