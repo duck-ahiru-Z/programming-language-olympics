@@ -7,7 +7,7 @@ SPEC = json.loads((ROOT / "src/championship.json").read_text())
 def run(cmd, timeout=120):
     return subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True, timeout=timeout)
 def source_hashes():
-    paths={ROOT/"scripts/build-gleam.sh",ROOT/"scripts/run-gleam.sh",ROOT/"src/championship.json",ROOT/"src/championship_manifest.json",
+    paths={ROOT/"src/extended_oracle.py",ROOT/"scripts/update-coverage.py",ROOT/"scripts/build-gleam.sh",ROOT/"scripts/run-gleam.sh",ROOT/"src/championship.json",ROOT/"src/championship_manifest.json",
            ROOT/"src/championship_algorithms.json",ROOT/"src/oracle_vectors.json",
            ROOT/"src/championship_codegen.py",ROOT/"src/championship_impl.py",
            ROOT/"scripts/check-championship.py",ROOT/"scripts/build-flang.py",ROOT/"src/champ-fsharp.fsproj",ROOT/"src/champ-csharp-dotnet.csproj",ROOT/"src/champ-vb.vbproj",ROOT/"scripts/build-objc.sh",ROOT/"scripts/run-mit-scheme.sh",ROOT/"scripts/build-objc.sh",ROOT/"scripts/build-objc-gcc.sh",ROOT/"scripts/run-postscript.sh",ROOT/"scripts/build-fennel.py",ROOT/"scripts/build-chibicc.sh",ROOT/"src/independent_oracle.py",ROOT/"src/ranking_policy.json"}
