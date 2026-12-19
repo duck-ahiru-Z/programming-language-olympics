@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "targets": {
-    "distinct_languages": 60,
-    "runtimes": 100,
+    "distinct_languages": 100,
+    "runtimes": 150,
+    "stretch_runtimes": 200,
     "events": 51
   },
   "implementations": [
