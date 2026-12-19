@@ -90,6 +90,7 @@ jobs:
       - name: Compile and behavior-check participants
         env:
           OLYMPICS_CHECK_SHARD: ${{ matrix.shard }}/4
+          OLYMPICS_REQUIRE_ALL: "1"
         run: python scripts/check-championship.py
       - name: Count source coverage and verification evidence
         run: python scripts/catalog.py
