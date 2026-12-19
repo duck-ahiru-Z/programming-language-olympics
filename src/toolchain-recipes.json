@@ -1,0 +1,15 @@
+{
+  "javascript-deno": {
+    "version": "2.9.8",
+    "system": "Linux",
+    "machine": "x86_64",
+    "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip",
+    "sha256": "e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609",
+    "max_archive_bytes": 209715200,
+    "max_unpacked_bytes": 167772160,
+    "executables": [
+      "deno"
+    ],
+    "license": "MIT AND third-party licenses"
+  }
+}

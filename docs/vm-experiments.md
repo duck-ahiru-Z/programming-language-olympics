@@ -29,6 +29,17 @@ python3 scripts/toolchains.py backup --manifest /mnt/h/olympics-bundles/manifest
 
 statusが表示するPATH設定を確認して適用します。復元はバックアップのmanifestを指定してinstallします。完了済みパッケージは検証して再利用し、中断したパッケージは最初から展開します。強制終了後に残った .stage-* は処理が停止したことを確認してから整理してください。初期manifestやバイナリは同梱していません。
 
+## 固定レシピからの選択導入
+
+Linux x86_64用Denoの固定レシピを用意しています。大学のネットワーク利用規則を確認してから取得してください。ダウンロードは指定時のみ行い、SHA-256を検証します。管理者権限は使用しません。
+
+```bash
+python3 scripts/fetch-toolchain.py install javascript-deno
+python3 scripts/fetch-toolchain.py install javascript-deno --offline
+```
+
+表示されたPATH設定を確認して適用してください。既定のキャッシュは ~/.cache/olympics/toolchains、導入先は ~/.local/share/olympics/toolchains です。Hドライブに保存する場合は --cache と --root を指定できます。レシピのSHA-256は GitHub 配布ZIPについて JuliaBinaryWrappers/Deno_jll.jl の公開メタデータで照合した値です。配布元とライセンスは src/toolchain-recipes.json を参照してください。取得後も処理系の全競技検証は別途必要です。
+
 ## 分割と再開
 
 ```bash
