@@ -1860,6 +1860,140 @@
         ]
       ]
     },
+    "vala-valac": {
+      "build": [
+        "valac",
+        "-o",
+        "build/champ-vala",
+        "build/championship_generated.vala"
+      ],
+      "run": [
+        "./build/champ-vala"
+      ],
+      "versions": [
+        [
+          "valac",
+          "--version"
+        ]
+      ]
+    },
+    "chapel-chpl": {
+      "build": [
+        "chpl",
+        "--fast",
+        "build/championship_generated.chpl",
+        "-o",
+        "build/champ-chapel"
+      ],
+      "run": [
+        "./build/champ-chapel"
+      ],
+      "versions": [
+        [
+          "chpl",
+          "--version"
+        ]
+      ]
+    },
+    "wren-wren": {
+      "run": [
+        "wren-exec",
+        "build/championship_generated.wren"
+      ],
+      "versions": [
+        [
+          "wren-exec",
+          "--version"
+        ]
+      ]
+    },
+    "odin-odin": {
+      "build": [
+        "odin",
+        "build",
+        "build/championship_generated.odin",
+        "-file",
+        "-out:build/champ-odin",
+        "-o:speed"
+      ],
+      "run": [
+        "./build/champ-odin"
+      ],
+      "versions": [
+        [
+          "odin",
+          "version"
+        ]
+      ]
+    },
+    "janet-janet": {
+      "run": [
+        "janet-bin",
+        "build/championship_generated.janet"
+      ],
+      "versions": [
+        [
+          "janet-bin",
+          "-v"
+        ]
+      ]
+    },
+    "gleam-erlang": {
+      "build": [
+        "bash",
+        "scripts/build-gleam.sh"
+      ],
+      "run": [
+        "bash",
+        "scripts/run-gleam.sh"
+      ],
+      "versions": [
+        [
+          "gleam",
+          "--version"
+        ],
+        [
+          "erl",
+          "-version"
+        ]
+      ]
+    },
+    "squirrel-sq": {
+      "run": [
+        "squirrel",
+        "build/championship_generated.nut"
+      ],
+      "versions": [
+        [
+          "squirrel",
+          "-v"
+        ]
+      ]
+    },
+    "pike-80": {
+      "run": [
+        "pike8.0",
+        "build/championship_generated.pike"
+      ],
+      "versions": [
+        [
+          "pike8.0",
+          "--version"
+        ]
+      ]
+    },
+    "ring-127": {
+      "run": [
+        "ring",
+        "build/championship_generated.ring"
+      ],
+      "versions": [
+        [
+          "ring",
+          "-v"
+        ]
+      ]
+    },
     "javascript-jsc": {
       "run": [
         "jsc",

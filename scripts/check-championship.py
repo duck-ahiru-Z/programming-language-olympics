@@ -7,21 +7,19 @@ SPEC = json.loads((ROOT / "src/championship.json").read_text())
 def run(cmd, timeout=120):
     return subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True, timeout=timeout)
 def source_hashes():
-    paths={ROOT/"src/championship.json",ROOT/"src/championship_manifest.json",
+    paths={ROOT/"scripts/fetch-toolchain.py",ROOT/"src/toolchain-recipes.json",ROOT/"runner.py",ROOT/"scripts/toolchains.py",ROOT/"scripts/vm-setup.sh",ROOT/"scripts/detect-runtimes.py",ROOT/"scripts/checkpoint.py",ROOT/"scripts/plan-experiment.py",ROOT/"scripts/report-results.py",ROOT/"src/extended_oracle.py",ROOT/"scripts/update-coverage.py",ROOT/"scripts/build-gleam.sh",ROOT/"scripts/run-gleam.sh",ROOT/"src/championship.json",ROOT/"src/championship_manifest.json",
            ROOT/"src/championship_algorithms.json",ROOT/"src/oracle_vectors.json",
            ROOT/"src/championship_codegen.py",ROOT/"src/championship_impl.py",
-           ROOT/"scripts/check-championship.py",ROOT/"scripts/build-flang.py",ROOT/"src/champ-fsharp.fsproj",ROOT/"src/champ-csharp-dotnet.csproj",ROOT/"src/champ-vb.vbproj",ROOT/"scripts/build-objc.sh",ROOT/"scripts/run-mit-scheme.sh",ROOT/"scripts/build-objc.sh",ROOT/"scripts/build-objc-gcc.sh",ROOT/"scripts/run-postscript.sh",ROOT/"scripts/build-fennel.py",ROOT/"scripts/build-chibicc.sh"}
+           ROOT/"scripts/check-championship.py",ROOT/"scripts/build-flang.py",ROOT/"src/champ-fsharp.fsproj",ROOT/"src/champ-csharp-dotnet.csproj",ROOT/"src/champ-vb.vbproj",ROOT/"scripts/build-objc.sh",ROOT/"scripts/run-mit-scheme.sh",ROOT/"scripts/build-objc.sh",ROOT/"scripts/build-objc-gcc.sh",ROOT/"scripts/run-postscript.sh",ROOT/"scripts/build-fennel.py",ROOT/"scripts/build-chibicc.sh",ROOT/"src/independent_oracle.py",ROOT/"src/ranking_policy.json"}
     paths.update(ROOT/x["source"] for x in json.loads((ROOT/"src/championship_manifest.json").read_text())["implementations"])
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
 
 def main():
     (ROOT / "build").mkdir(exist_ok=True)
     (ROOT/"build"/"verification.json").unlink(missing_ok=True)
-    generated = run([sys.executable, "src/championship_codegen.py"])
-    target_results=[run([sys.executable,"src/championship_codegen.py","--target",target])
-                    for target in ("jsc","spidermonkey","mruby","livescript","fennel","modula","deno","quickjs","bash","v","typescript","coffee","emacs-lisp","postscript","chicken","vb","basic","mit-scheme","objc","sml","rust","nim","d","kotlin","csharp","fortran","scala","awk","ocaml","pascal","tcl","luajit","r","lisp","scheme","clojure","swift","dart","julia","zig","groovy","haxe","haskell","fsharp","erlang","elixir","ada","racket","forth","octave","crystal","raku","powershell","algol","prolog","rexx","cobol","icon")]
-    if generated.returncode or any(x.returncode for x in target_results):
-        print(generated.stderr or next((x.stderr for x in target_results if x.returncode),"")); return 1
+    generated = run([sys.executable, "src/championship_codegen.py", "--all"])
+    if generated.returncode:
+        print(generated.stderr); return 1
     vectors=json.loads((ROOT/"src/oracle_vectors.json").read_text())
     for event,cases in vectors.items():
         for n,want in cases.items():
@@ -83,6 +81,7 @@ def main():
         for row in skipped: print("SKIP", *row)
     if failed:
         for row in failed: print("DETAIL", *row)
+    if failed or (skipped and os.environ.get('OLYMPICS_REQUIRE_ALL')=='1'):
         return 1
     return 0
 if __name__ == "__main__": raise SystemExit(main())

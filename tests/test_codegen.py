@@ -1,5 +1,9 @@
 import ast
 import json
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -9,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class CodegenTests(unittest.TestCase):
     def test_generated_output_names_are_unique(self):
         tree = ast.parse((ROOT / "src/championship_codegen.py").read_text())
-        main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
+        main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "generate")
         mappings = [
             node for node in ast.walk(main)
             if isinstance(node, ast.Dict)
@@ -20,26 +24,24 @@ class CodegenTests(unittest.TestCase):
         outputs = [ast.literal_eval(value) for value in mappings[0].values]
         self.assertEqual(len(outputs), len(set(outputs)), "Generated files must not overwrite each other")
 
-    def test_championship_generates_every_target(self):
+    def test_all_targets_generate_from_clean_checkout(self):
         tree = ast.parse((ROOT / "src/championship_codegen.py").read_text())
-        choices = next(
-            node.value for node in ast.walk(tree)
-            if isinstance(node, ast.keyword) and node.arg == "choices"
-            and isinstance(node.value, ast.Tuple)
-        )
-        expected = set(ast.literal_eval(choices))
-        for path in ("championship.py", "scripts/check-championship.py"):
-            with self.subTest(path=path):
-                source = ast.parse((ROOT / path).read_text())
-                targets = set()
-                for node in ast.walk(source):
-                    if isinstance(node, (ast.For, ast.comprehension)):
-                        if isinstance(node.target, ast.Name) and node.target.id == "target":
-                            if isinstance(node.iter, ast.Tuple):
-                                targets.update(ast.literal_eval(node.iter))
-                if path.startswith("scripts/"):
-                    targets.add("python")  # The checker generates the default target separately.
-                self.assertEqual(expected, targets)
+        main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "generate")
+        mapping = next(node for node in ast.walk(main) if isinstance(node, ast.Dict)
+                       and any(isinstance(k, ast.Constant) and k.value == "objc" for k in node.keys)
+                       and all(isinstance(v, ast.Constant) for v in node.values))
+        outputs = {ast.literal_eval(v) for v in mapping.values}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(ROOT / "src", root / "src", ignore=shutil.ignore_patterns("__pycache__"))
+            self.assertFalse((root / "build").exists())
+            p = subprocess.run([sys.executable, str(root / "src/championship_codegen.py"), "--all"],
+                               cwd=root, capture_output=True, text=True, timeout=120)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual({f.name for f in (root / "build").iterdir() if f.is_file()}, outputs)
+            p = subprocess.run([sys.executable, str(root / "build/championship_generated.py"), "startup", "0"],
+                               capture_output=True, text=True, timeout=10)
+            self.assertEqual((p.returncode, p.stdout), (0, "42\n"))
 
     def test_manifest_matches_registered_participants_and_events(self):
         spec = json.loads((ROOT / "src/championship.json").read_text())
